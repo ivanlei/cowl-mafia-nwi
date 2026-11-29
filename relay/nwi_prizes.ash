@@ -36,6 +36,25 @@
 // gets two; a record claiming success for a send that failed is worse, because
 // the script may not survive the failure to correct it. See nwiSendPrize().
 
+// AND THE ROW SAYS HOW MANY, as "ok|11107|30". The state word already says
+// whether the send happened; the count says how big it was, in every state, so
+// the three readings are "30 went", "30 was being attempted" and "a send of 30
+// did not happen" rather than three rows that all look alike.
+//
+// WHY IT IS THERE AT ALL: the prize that went short on 2026-11-29 -- one of a
+// stack of thirty -- left a record reading `ok|11107` exactly as a correct send
+// does. The quantity was the thing that was wrong and the one thing the record
+// could not show, so the bug was only visible in KoLmafia's session log, and a
+// regression would be invisible again. The shelf row already records how many
+// were offered (`shelf:1:11107  30`), so with this the record holds both halves
+// and a short prize is a comparison rather than an archaeology dig.
+//
+// A ROW WITHOUT IT IS A ROW FROM BEFORE, not a prize of nought: every game
+// played up to 2026-11-29 wrote two fields. nwiSentCountOf() answers 0 for
+// those, meaning "the record does not say", which is why it is not 1 -- a
+// guess of 1 would have invented exactly the wrong number for the stacks of
+// thirty that prompted all this.
+
 import <nwi_game.ash>
 import <nwi_shelf.ash>
 import <nwi_chat.ash>
@@ -45,6 +64,29 @@ record nwi_sent {
 	string why;
 	item what;
 };
+
+// ONE PLACE THE ROW IS SPELLED, since it is written from five of them and read
+// from three, and the reader cannot be checked against a writer that is five
+// different string concatenations.
+//
+// The count goes last so that everything which has ever read one of these rows
+// -- `starts_with("ok")`, `indexOf('dry') === 0`, a search for the item id --
+// goes on working against a row that has one and a row that does not.
+string nwiSentRow(string state, item what, int many) {
+	return state + "|" + what.to_int() + "|" + many;
+}
+
+// HOW MANY THE SEND WAS FOR, or 0 when the row does not say.
+//
+// 0 MEANS UNRECORDED, NOT NONE. Rows written before 2026-11-29 have two fields,
+// and a caller that cannot tell the difference will report a stack of thirty as
+// a prize of nothing. Anything showing this to a host has to say "not recorded"
+// for 0 rather than print it as a number -- see nwiSentCount().
+int nwiSentCountOf(string value) {
+	string [int] parts = value.split_string("\\|");
+	if (count(parts) < 3) return 0;
+	return parts[2].to_int();
+}
 
 // What the record says about one winner, so the console knows which buttons
 // are still to press.
@@ -58,6 +100,14 @@ string nwiPrizeState(string player) {
 
 boolean nwiPrizeSent(string player) {
 	return nwiPrizeState(player).starts_with("ok");
+}
+
+// How many reached one winner, as this game's record has it. 0 for a winner
+// with no row, a send that failed, and a game played before the count was
+// written down -- all three being "the record does not say they got any", which
+// is the same thing to a host and a different thing from zero.
+int nwiSentCount(string player) {
+	return nwiSentCountOf(nwiPrizeState(player));
 }
 
 // The note that goes with it. Its own setting, since it is the last thing the
@@ -143,14 +193,14 @@ nwi_sent nwiSendPrize(string player, item what) {
 	// Before take_display(), so a prize that cannot be sent is not left out of
 	// the Display Case and in the host's inventory.
 	if (!is_giftable(what)) {
-		nwiWrite("sent:" + player.to_lower_case(), "failed|" + what.to_int());
+		nwiWrite("sent:" + player.to_lower_case(), nwiSentRow("failed", what, want));
 		out.why = what + " cannot be mailed -- KoL will not attach it. "
 			+ "Give it to " + player + " another way.";
 		return out;
 	}
 
 	if (nwiDryRun()) {
-		nwiWrite("sent:" + player.to_lower_case(), "dry|" + what.to_int());
+		nwiWrite("sent:" + player.to_lower_case(), nwiSentRow("dry", what, want));
 		out.ok = true;
 		out.why = "dry run: would send " + what + " to " + player;
 		print("[nwi dry run] send " + want + " [" + what.to_int() + "] to "
@@ -212,7 +262,7 @@ nwi_sent nwiSendPrize(string player, item what) {
 	// "sending" survives all of that honestly. nwiPrizeSent() accepts only
 	// "ok", so the button stays, a second press retries, and nothing claims a
 	// prize went that did not.
-	nwiWrite("sent:" + player.to_lower_case(), "sending|" + what.to_int());
+	nwiWrite("sent:" + player.to_lower_case(), nwiSentRow("sending", what, sending));
 
 	boolean done = cli_execute("send " + sending + " [" + what.to_int() + "] to "
 		+ player + " || " + nwiPrizeNote());
@@ -220,12 +270,12 @@ nwi_sent nwiSendPrize(string player, item what) {
 		// Reached only when KoLmafia lets the script carry on. When it does
 		// not, the "sending" record above is what the host is left with, which
 		// says the same thing.
-		nwiWrite("sent:" + player.to_lower_case(), "failed|" + what.to_int());
+		nwiWrite("sent:" + player.to_lower_case(), nwiSentRow("failed", what, sending));
 		out.why = "KoLmafia would not send it -- see the gCLI";
 		return out;
 	}
 
-	nwiWrite("sent:" + player.to_lower_case(), "ok|" + what.to_int());
+	nwiWrite("sent:" + player.to_lower_case(), nwiSentRow("ok", what, sending));
 	out.ok = true;
 	// SHORT IS A SUCCESS THAT SAYS SO. The prize went, so the record is "ok"
 	// and the button must not offer to send it again -- but the host is the

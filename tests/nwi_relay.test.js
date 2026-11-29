@@ -296,5 +296,29 @@ check('one is singular', nwi.countWord(1, 'player'), '1 player');
 check('two is plural', nwi.countWord(2, 'player'), '2 players');
 check('none is plural', nwi.countWord(0, 'prize'), '0 prizes');
 
+// --- How many of a prize went ------------------------------------------------
+//
+// THE ROW IS THE ONLY RECORD OF IT. A prize that went short on 2026-11-29 --
+// one of a stack of thirty -- left `ok|11107` behind, which is byte for byte
+// what a correct send leaves, so the page could not show the host the one
+// number that was wrong. The row now ends in the count and this is what the
+// winners list reads off it.
+
+check('a stack says how many went', nwi.sentMany('ok|11107|30'), ' \u00d730');
+check('a dry run says it too', nwi.sentMany('dry|3046|4'), ' \u00d74');
+
+// A SINGLE PRIZE SAYS NOTHING. Most prizes are one of a thing, and "sent x1"
+// on every row is how the one saying x30 stops being noticed.
+check('one of a thing is just sent', nwi.sentMany('ok|11107|1'), '');
+
+// A GAME FROM BEFORE THE COUNT EXISTED has a two-field row, and the honest
+// answer there is to say nothing rather than to guess -- guessing 1 would have
+// invented the exact wrong number for the stacks this change is about.
+check('a row from before says nothing', nwi.sentMany('ok|11107'), '');
+check('and neither does a missing one', nwi.sentMany(''), '');
+check('nor a null', nwi.sentMany(null), '');
+check('nor a count that is not a number', nwi.sentMany('ok|11107|lots'), '');
+check('nor nought', nwi.sentMany('failed|11107|0'), '');
+
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

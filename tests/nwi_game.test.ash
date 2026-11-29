@@ -548,6 +548,16 @@ void main() {
 
 	check("picks close", nwiTallyUp().ok, true);
 	check("the stage is the tally", nwiPhase(), "tally");
+
+	// A STACK ON THE SHELF, so that the send below has a quantity to get wrong.
+	// plantShelf() puts up one of everything, which is the shape that let the
+	// hard-coded `send 1` pass every test there was while shorting a real
+	// winner thirty whet stones. Set after the picks, so nothing about the
+	// matching or the tally changes -- the only thing downstream of it is how
+	// many the prize is for.
+	nwiWrite("shelf:" + nwiShelfGeneration() + ":"
+		+ $item[Hodgman's blanket].to_int(), "7");
+
 	nwi_move winners = nwiWinners();
 	check("the winner list goes out", winners.ok, true);
 	check("naming a winner and their prize",
@@ -567,6 +577,14 @@ void main() {
 	check("and it is the prize they won",
 		nwiPrizeState("nwiPlayerTrowel").contains_text($item[Hodgman's blanket].to_int().to_string()),
 		true);
+
+	// AND HOW MANY OF IT, which is the half the record could not say until
+	// 2026-11-29. Seven on the shelf, seven in the row: this is the only check
+	// anywhere that follows a quantity from the shelf, through the decision,
+	// into what the record claims went -- which is the exact path a stack of
+	// thirty went short along, with every test passing.
+	check("and how many of it were on the shelf",
+		nwiSentCount("nwiPlayerTrowel"), 7);
 	check("the note says how many went", winners.note.contains_text("3 sent"), true);
 
 	// Pressing it again must not send a second time. In a real run

@@ -242,10 +242,26 @@
 		return due + ' minute warning is due';
 	}
 
+	// HOW MANY WENT, off the record's own row, as " \u00d730".
+	//
+	// The row is "ok|11107|30": state, item id, and how big the send was. A
+	// row from before 2026-11-29 has only two fields and a single prize has
+	// nothing worth saying, so both come back empty rather than as "\u00d71"
+	// -- a host scanning the winners list wants the surprising number to be
+	// the only one on it.
+	function sentMany(row) {
+		var bits = String(row || '').split('|');
+		if (bits.length < 3) return '';
+		var many = parseInt(bits[2], 10);
+		if (!(many > 1)) return '';
+		return ' \u00d7' + many;
+	}
+
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
 			countWord: countWord, REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
+			sentMany: sentMany,
 			CHANNELS: CHANNELS, typingIn: typingIn,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
@@ -648,9 +664,9 @@
 			// with when that happens, and it is the one that most needs a way
 			// to try again.
 			if (w.sent && w.sent.indexOf('ok') === 0) {
-				act.appendChild(el('span', 'nwi-quiet', 'sent'));
+				act.appendChild(el('span', 'nwi-quiet', 'sent' + sentMany(w.sent)));
 			} else if (w.sent && w.sent.indexOf('dry') === 0) {
-				act.appendChild(el('span', 'nwi-quiet', 'dry run'));
+				act.appendChild(el('span', 'nwi-quiet', 'dry run' + sentMany(w.sent)));
 			} else if (s.phase === 'prizes') {
 				if (w.sent && w.sent.indexOf('failed') === 0) {
 					act.appendChild(el('span', 'nwi-warnline', 'failed '));
