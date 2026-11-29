@@ -50,6 +50,41 @@ record nwi_match {
 // Apostrophes and commas are noise for comparing, and leaving them in is how
 // "Hodgmans blanket" fails to match the real item, which is spelled with
 // one.
+// WHAT A PLAYER MAY TYPE AT US, filtered at the door and before anything is
+// matched against it.
+//
+// THIS MUST NOT CHANGE WHAT THE MATCHER SEES, which is a stronger rule than it
+// sounds and is why the list below is not shorter. nwiNormal() is already an
+// allow list -- "[^a-z0-9 ]+" becomes a space -- and it is a tighter one than
+// this; what it is not is a guard on the text that gets STORED in the game
+// record and SHOWN on the console. That is what this is for.
+//
+// So the invariant is nwiNormal(nwiSaidClean(x)) == nwiNormal(x), pinned in
+// tests/nwi_nick.test.ash, and two things in here exist only to keep it:
+//
+//   AN APOSTROPHE IS KEPT, because nwiNormal DELETES it rather than spacing
+//   it -- "Hodgman's" has to become "hodgmans" and not "hodgman s". Dropping
+//   it here would hand the matcher a space and move every such pick a rung
+//   down. Both apostrophes, since chat sends the curly one.
+//
+//   "&", "#" AND ";" ARE KEPT, which looks wrong on a list meant to be
+//   careful. KoL's chat sends an item's quotes as the ENTITY `&quot;` and
+//   nwiNormal calls entity_decode() before anything else -- so spacing the
+//   "&" would leave the matcher reading the word "quot" in the middle of
+//   `"Remember the Trees" Shirt`. That shelf prize is on a real shelf.
+//
+// EVERYTHING ELSE BECOMES A SPACE, never nothing: a deleted character joins
+// two words and "pie-man" would stop matching "pie man".
+string NWI_SAID_OK =
+	"abcdefghijklmnopqrstuvwxyz"
+	+ "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	+ "0123456789"
+	+ " '’&#;,.!?()-:\"";
+
+string nwiSaidClean(string said) {
+	return nwiOnly(said, NWI_SAID_OK, " ");
+}
+
 string nwiNormal(string text) {
 	// DECODED FIRST. KoLmafia's items.txt stores HTML entities -- item 9843 is
 	// `&quot;Remember the Trees&quot; Shirt` -- so without this every rung below

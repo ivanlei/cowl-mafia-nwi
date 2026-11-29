@@ -40,6 +40,9 @@ import <nwi_chat.ash>
 // --- Signing up ---------------------------------------------------------------
 
 void nwiBotSignup(string sender, string said) {
+	// The same door. A signup's words are kept in the record and shown on the
+	// roster, and they are the first thing a stranger sends.
+	said = nwiSaidClean(said);
 	if (nwiJoin(sender, said)) {
 		nwiSayTo(sender, nwiSayConfirmed());
 		return;
@@ -69,6 +72,12 @@ void nwiBotSignup(string sender, string said) {
 // --- Picking --------------------------------------------------------------------
 
 void nwiBotPick(string sender, string said) {
+	// AT THE DOOR, BEFORE ANYTHING READS IT. One filtered value from here on,
+	// so the matcher, the record and the console cannot disagree about what
+	// somebody typed. It is deliberately matching-neutral -- see
+	// NWI_SAID_OK -- so this changes what is kept and shown and not which
+	// prize a pick lands on.
+	said = nwiSaidClean(said);
 	nwi_prize [item] shelf = nwiShelf();
 
 	// HELD, NOT REFUSED. People read "PM me the name of an item" and send one

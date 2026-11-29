@@ -221,6 +221,50 @@ string nwiShownJoined(string joined) {
 // rather than to argue.
 int NWI_NICK_MAX = 20;
 
+// --- Keeping only what is asked for --------------------------------------------
+
+// AN ALLOW LIST, not a list of things to strip. The difference is which way
+// the mistakes go: a blocklist is wrong every time somebody finds a character
+// nobody thought of, and it is silent about it. This was a blocklist of "|"
+// and "=" -- the store's own separators -- and it was right about those and
+// said nothing about anything else.
+//
+// WALKED, NOT A REGEX. A character class has to escape "]", "^", "-" and "\"
+// in the right places and the failure is a class that quietly means something
+// else; this repository has been bitten by ASH's regex arguments three times.
+// A chat line is 256 characters, so the loop is free.
+//
+// `instead` IS A SPACE AND NOT NOTHING, everywhere this is used. Deleting
+// joins words that were apart -- "Big|Bird" becomes "BigBird" rather than
+// "Big Bird" -- and for a pick it would change what the matcher sees. See
+// nwiSaidClean().
+string nwiOnly(string text, string allowed, string instead) {
+	if (text == "" || allowed == "") return "";
+	string out = "";
+	for i from 0 upto text.length() - 1 {
+		string c = text.substring(i, i + 1);
+		out = out + (allowed.contains_text(c) ? c : instead);
+	}
+	return out;
+}
+
+// WHAT A NICKNAME MAY BE MADE OF. Letters, digits and a space, plus the
+// punctuation that turns up in names people actually use -- O'Brien, Jean-Luc,
+// a KoL name with an underscore.
+//
+// Both apostrophes, because KoL's chat sends the curly one.
+//
+// WHAT IS LEFT OUT MATTERS MORE than what is in. "|" and "=" are the store's
+// separators. "<" and ">" are what a reply's own <nickname> token is written
+// with. "/" opens a chat command. "&" and "#" start an HTML entity. None of
+// them has any business in something somebody wants to be called, and a
+// nickname is said out loud in a channel, which a pick never is.
+string NWI_NICK_OK =
+	"abcdefghijklmnopqrstuvwxyz"
+	+ "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	+ "0123456789"
+	+ " '’-_.";
+
 // WHAT A NICKNAME IS ALLOWED TO BE, apart from the store that holds it.
 //
 // Pulled out of nwiSetNickname() so that what a player typed can be checked
@@ -236,9 +280,12 @@ int NWI_NICK_MAX = 20;
 // chat message cannot carry one today, which is a fact about KoL's chat and not
 // a property of this function.
 string nwiCleanNick(string nick) {
-	string clean = nick.replace_string("|", "").replace_string("=", "");
-	clean = clean.replace_string("\n", " ").replace_string("\r", " ");
-	clean = clean.replace_string("\t", " ");
+	// EVERYTHING ELSE BECOMES A SPACE and the spaces are collapsed after, so a
+	// newline, a tab and the store's own separators all go the same way as
+	// anything else nobody thought of. The newline is still the sharp one: a
+	// KoLmafia preference is ONE LINE of a file, so one in a value does not
+	// make a strange nickname, it makes a settings file that no longer parses.
+	string clean = nwiOnly(nick, NWI_NICK_OK, " ");
 	while (clean.contains_text("  ")) clean = clean.replace_string("  ", " ");
 	while (clean.starts_with(" ")) clean = clean.substring(1);
 	while (clean.ends_with(" ")) clean = clean.substring(0, clean.length() - 1);
