@@ -37,6 +37,7 @@
 // the script may not survive the failure to correct it. See nwiSendPrize().
 
 import <nwi_game.ash>
+import <nwi_shelf.ash>
 import <nwi_chat.ash>
 
 record nwi_sent {
@@ -81,6 +82,36 @@ string nwiPrizeNote() {
 	return clean;
 }
 
+// HOW MANY OF IT WERE OFFERED, out of the shelf this game recorded.
+//
+// A PRIZE IS A STACK, NOT A THING. The Display Case shelf says "3 soda water"
+// and that is what the host put up, so the winner is owed three. The send used
+// to be written `send 1 [<id>]` with the quantity hard-coded, so a stack of
+// three sent one and left two sitting in the Display Case -- reported after a
+// real game on 2026-11-29. The count was parsed, recorded, shown in the shelf
+// list and handed to the page all along; it simply never reached the send.
+//
+// THE GAME'S RECORD AND NOT A FRESH READ, because that is what the players
+// were offered. Re-reading the Display Case now would answer about whatever is
+// in it after the game, which is a different question and the wrong one.
+//
+// Falls back to one rather than nothing for an item the shelf has no row for:
+// a prize that somehow is not on the recorded shelf is still a prize somebody
+// won, and sending one of it beats refusing on a technicality.
+// SPLIT THE WAY nwiShelfListOf/nwiShelfList IS, and for the same reason: the
+// decision is testable on a shelf built in a test, where the one that reads the
+// game needs a game, a phase preference and a logged-in session to write one.
+// The bug this fixes shipped because nothing covered the quantity at all.
+int nwiPrizeCountOf(nwi_prize [item] shelf, item what) {
+	if (!(shelf contains what)) return 1;
+	int many = shelf[what].count;
+	return many < 1 ? 1 : many;
+}
+
+int nwiPrizeCount(item what) {
+	return nwiPrizeCountOf(nwiShelf(), what);
+}
+
 nwi_sent nwiSendPrize(string player, item what) {
 	nwi_sent out;
 	out.what = what;
@@ -89,6 +120,8 @@ nwi_sent nwiSendPrize(string player, item what) {
 		out.why = "no winner or no prize";
 		return out;
 	}
+	int want = nwiPrizeCount(what);
+
 	if (nwiPrizeSent(player)) {
 		// NOT AN ERROR, and not a resend. A console left open and pressed
 		// twice is the ordinary way this happens.
@@ -120,22 +153,45 @@ nwi_sent nwiSendPrize(string player, item what) {
 		nwiWrite("sent:" + player.to_lower_case(), "dry|" + what.to_int());
 		out.ok = true;
 		out.why = "dry run: would send " + what + " to " + player;
-		print("[nwi dry run] send 1 [" + what.to_int() + "] to " + player, "olive");
+		print("[nwi dry run] send " + want + " [" + what.to_int() + "] to "
+			+ player, "olive");
 		return out;
 	}
 
-	// Out of the case first. A prize that is still in the Display Case cannot
-	// be attached to anything.
-	if (item_amount(what) < 1) {
-		if (display_amount(what) < 1) {
+	// Out of the case first, and ALL OF THEM. A prize that is still in the
+	// Display Case cannot be attached to anything, and a stack half out of it
+	// is how one of three got sent.
+	//
+	// Only the shortfall is taken, because some of the stack may already be in
+	// the inventory -- a retry after a failed send is exactly that case, and
+	// taking `want` again would pull a second stack out of the case.
+	int missing = want - item_amount(what);
+	if (missing > 0) {
+		int there = display_amount(what);
+		if (there < 1 && item_amount(what) < 1) {
 			out.why = what + " is neither in your inventory nor your Display Case";
 			return out;
 		}
-		if (!take_display(what, 1)) {
+		// AS MANY AS ARE THERE, not as many as are wanted: take_display with a
+		// count the case cannot cover fails outright, which would turn "two of
+		// the three are left" into sending nothing at all.
+		if (there > 0 && !take_display(what, missing < there ? missing : there)) {
 			out.why = "could not take " + what + " out of the Display Case";
 			return out;
 		}
 	}
+
+	// WHAT IS ACTUALLY IN HAND, which is what gets sent. KoLmafia's send
+	// attaches whatever it can find and reports success either way, so asking
+	// it for three when two exist is a silently short prize -- the same shape
+	// of bug as the half-empty care packages. Counted here instead, and said
+	// out loud below when it is short.
+	int have = item_amount(what);
+	if (have < 1) {
+		out.why = what + " is neither in your inventory nor your Display Case";
+		return out;
+	}
+	int sending = have < want ? have : want;
 
 	// WRITTEN DOWN FIRST, AND NOT AS DONE.
 	//
@@ -158,8 +214,8 @@ nwi_sent nwiSendPrize(string player, item what) {
 	// prize went that did not.
 	nwiWrite("sent:" + player.to_lower_case(), "sending|" + what.to_int());
 
-	boolean done = cli_execute("send 1 [" + what.to_int() + "] to " + player
-		+ " || " + nwiPrizeNote());
+	boolean done = cli_execute("send " + sending + " [" + what.to_int() + "] to "
+		+ player + " || " + nwiPrizeNote());
 	if (!done) {
 		// Reached only when KoLmafia lets the script carry on. When it does
 		// not, the "sending" record above is what the host is left with, which
@@ -171,5 +227,13 @@ nwi_sent nwiSendPrize(string player, item what) {
 
 	nwiWrite("sent:" + player.to_lower_case(), "ok|" + what.to_int());
 	out.ok = true;
+	// SHORT IS A SUCCESS THAT SAYS SO. The prize went, so the record is "ok"
+	// and the button must not offer to send it again -- but the host is the
+	// only one who can make up the difference, and they can only do that if
+	// they are told.
+	if (sending < want) {
+		out.why = "sent " + sending + " of the " + want + " on the shelf -- the"
+			+ " rest are no longer in your Display Case or inventory";
+	}
 	return out;
 }
