@@ -16,36 +16,10 @@
 // page can show.
 
 import <nwi_run.ash>
+import <nwi_json.ash>
+import <nwi_history.ash>
 
 // --- Writing it out ----------------------------------------------------------
-
-// EVERY CONTROL CHARACTER, not the two that were thought of.
-//
-// A newline and a tab were escaped; a CARRIAGE RETURN was not, and a raw one
-// inside a JSON string is not valid JSON. The page does JSON.parse() in a try
-// and answers a failure with "The script did not answer. Is it installed?" --
-// so one character in a nickname or a shelf's name took the console out
-// entirely and blamed the install for it.
-//
-// The range rather than a list: anything below 0x20 is illegal there, and
-// naming three of them is how the fourth gets in. Replaced with a space rather
-// than escaped as \u00XX, because none of them is anything the host wants to
-// read -- this is a name, not a document.
-//
-// The backslash and the quote still have to be ESCAPED and not replaced: they
-// are legal in a name and only need to survive the quoting. Backslash first,
-// or the escapes added by the next line get escaped themselves.
-string nwiQuote(string text) {
-	string out = text;
-	out = out.replace_string("\\", "\\\\");
-	out = out.replace_string("\"", "\\\"");
-	out = create_matcher("[\\x00-\\x1F]", out).replace_all(" ");
-	return "\"" + out + "\"";
-}
-
-void nwiComma(buffer out, boolean first) {
-	if (!first) out.append(",");
-}
 
 // --- The state ------------------------------------------------------------------
 
@@ -276,6 +250,17 @@ void main() {
 	}
 
 	string what = form_field("do");
+
+	// HISTORY IS ITS OWN ANSWER AND NOT PART OF THE STATE. Everything below
+	// returns the whole game plus what a move just did, and the page asks for
+	// that every three seconds. This opens every game file on disk, so it
+	// rides with nothing: it is asked for when the host opens the section and
+	// not again until they ask. Written before the hash check? No -- after it,
+	// with everything else. It is the host's own history.
+	if (what == "history") {
+		write(nwiHistoryJSON());
+		return;
+	}
 	boolean moved = false;
 	nwi_move move;
 

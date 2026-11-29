@@ -147,7 +147,8 @@
 		shelf: 'The Prize Shelf',
 		contested: 'Nobody Gets These',
 		winners: 'Winners',
-		settings: 'Settings'
+		settings: 'Settings',
+		history: 'Every Game So Far'
 	};
 
 	// "1 player", "2 players" -- so that no bar or note ever reads "spot(s)".
@@ -1179,6 +1180,417 @@
 			: 'Said today: ' + s.sentToday));
 	}
 
+	// --- Every game so far ---------------------------------------------------
+	//
+	// NOT PART OF THE POLL, and this is the whole reason it is written the way
+	// it is. draw() runs every three seconds and rebuilds what it touches; the
+	// history is 37 games today and opens every one of their files on the
+	// server, so it must not ride along. It has its own request, its own
+	// container that draw() never touches, and it is asked for ONCE -- when
+	// the host first opens the section.
+	//
+	// That also fixes a second thing for free: a box rebuilt every three
+	// seconds cannot hold a text field, because the repaint eats what is being
+	// typed into it. The settings box needs typingIn() to survive that. This
+	// one has a search field in it and needs nothing, because nothing repaints
+	// it.
+	var history = null;        // the answer, once it has been asked for
+	var historyAsking = false;
+	var historyWhy = '';
+	var hView = 'games';       // games | item | player
+	var hGame = null;          // which game is open, by id
+	var hItem = null;
+	var hPlayer = null;
+
+	function drawHistory() {
+		var at = document.getElementById('nwi-history');
+		if (!at) return;
+		at.innerHTML = '';
+		if (!(TITLES.history in folded)) folded[TITLES.history] = true;
+		var body = box(at, TITLES.history);
+		// The bar's own toggle is what asks for the data: opening the section
+		// is the host saying they want it, and until then this costs nothing.
+		at.querySelector('.nwi-box').addEventListener('toggle', function () {
+			if (!folded[TITLES.history]) askHistory();
+		});
+
+		if (historyAsking) { note(body, 'Reading every game\u2026'); return; }
+		if (historyWhy) { note(body, historyWhy, 'nwi-warnline'); return; }
+		if (!history) { note(body, 'Open this to read the games on record.'); return; }
+		if (!history.games.length) { note(body, 'No games on record yet.'); return; }
+
+		var tabs = el('div', 'nwi-tabs');
+		[['games', 'Games'], ['item', 'By Item'], ['player', 'By Player']]
+			.forEach(function (t) {
+				var b = button(t[1], function () { hView = t[0]; drawHistory(); });
+				b.setAttribute('aria-pressed', hView === t[0] ? 'true' : 'false');
+				tabs.appendChild(b);
+			});
+		body.appendChild(tabs);
+
+		var again = button('Read them again', function () {
+			history = null;
+			askHistory();
+		}, 'nwi-quiet-btn');
+		tabs.appendChild(again);
+
+		if (hView === 'games') hGames(body);
+		else if (hView === 'item') hByItem(body);
+		else hByPlayer(body);
+	}
+
+	function askHistory() {
+		if (history || historyAsking) return;
+		historyAsking = true;
+		historyWhy = '';
+		drawHistory();
+		ask('history', null, null, function (answer) {
+			historyAsking = false;
+			if (!answer || !answer.ok) {
+				historyWhy = (answer && answer.error) || 'The games could not be read.';
+			} else {
+				history = answer;
+			}
+			drawHistory();
+		});
+	}
+
+	// THREE OUTCOMES AND NOT TWO. Won, contested so nobody gets it, and
+	// nobody picked it at all -- and the third is the commonest by a long way.
+	// Colouring it as a loss would read as half the history having gone wrong,
+	// when nobody lost those at all.
+	var H_OUT = {
+		won: 'won',
+		nobody: 'nobody',
+		unwanted: 'unwanted'
+	};
+
+	function hCount(g, which) {
+		var n = 0;
+		g.prizes.forEach(function (p) { if (p.outcome === which) n++; });
+		return n;
+	}
+
+	// A prize row, in whichever view. The quantity is said only when it is not
+	// one: most prizes are one of a thing and "x1" on every row is how the one
+	// saying x30 stops being noticed.
+	function hPrizeRow(table, p, firstCell) {
+		var tr = el('tr', p.outcome);
+		tr.appendChild(el('td', 'nwi-qty', p.qty > 1 ? '\u00d7' + p.qty : ''));
+		var what = el('td', 'nwi-hitem');
+		what.appendChild(document.createTextNode(firstCell !== undefined ? firstCell : p.item));
+		if (firstCell === undefined && p.qty === 0) {
+			what.appendChild(el('span', 'nwi-quiet', ' (not on the final shelf)'));
+		}
+		tr.appendChild(what);
+
+		var who = el('td', 'nwi-hwho');
+		if (p.shown) {
+			// The names are a button here too, for the same reason they are in
+			// the live losers box: the host is writing about these people.
+			var names = copyList(p);
+			var btn = el('button', 'nwi-copy', names);
+			btn.type = 'button';
+			btn.title = 'Copy these names';
+			btn.setAttribute('aria-label', names + ' \u2014 copy these names');
+			var cell = who;
+			btn.onclick = function () {
+				copyText(names, function (ok) {
+					copied = { key: names, when: Date.now(), ok: ok };
+					copyMark(cell, btn, ok ? 'ok' : 'no');
+					setTimeout(function () {
+						copyMark(cell, btn, copiedMark(copied, names, Date.now()));
+					}, COPIED_FOR + 60);
+				});
+			};
+			who.appendChild(btn);
+		} else {
+			who.appendChild(el('span', 'nwi-quiet', 'nobody picked it'));
+		}
+		tr.appendChild(who);
+
+		var out = el('td', 'nwi-hout');
+		out.appendChild(el('span', 'nwi-out-' + p.outcome, H_OUT[p.outcome]));
+		if (p.outcome === 'won' && p.sent) {
+			var many = sentMany(p.sent);
+			if (p.sent.indexOf('ok') === 0) {
+				out.appendChild(document.createElement('br'));
+				// A game from before the count was written down says so rather
+				// than inventing a number. See nwiSentCountOf().
+				out.appendChild(many
+					? el('span', 'nwi-quiet', 'sent' + many)
+					: el('span', 'nwi-quiet', p.qty > 1 ? 'sent, count not recorded' : 'sent'));
+			}
+		}
+		tr.appendChild(out);
+		table.appendChild(tr);
+	}
+
+	function hGames(body) {
+		note(body, countWord(history.games.length, 'game') + ' on record, newest first.');
+		var table = el('table', 'nwi-table nwi-hgames');
+		history.games.forEach(function (g) {
+			var tr = el('tr');
+			tr.appendChild(el('td', 'nwi-hwhen', g.when));
+			var td = el('td');
+			td.appendChild(button(countWord(g.playing.length, 'player'), function () {
+				hGame = (hGame === g.id ? null : g.id);
+				drawHistory();
+			}, 'nwi-link'));
+			if (g.phase !== 'done') td.appendChild(el('span', 'nwi-quiet', ' \u00b7 ' + g.phase));
+			tr.appendChild(td);
+			var tags = el('td', 'nwi-htags');
+			tags.appendChild(el('span', 'nwi-out-won', hCount(g, 'won') + ' won'));
+			tags.appendChild(document.createTextNode(' \u00b7 '));
+			tags.appendChild(el('span', 'nwi-out-nobody', hCount(g, 'nobody') + ' nobody'));
+			tags.appendChild(document.createTextNode(' \u00b7 '));
+			tags.appendChild(el('span', 'nwi-out-unwanted', hCount(g, 'unwanted') + ' unwanted'));
+			tr.appendChild(tags);
+			table.appendChild(tr);
+
+			if (g.id === hGame) {
+				var hold = el('tr');
+				var cell = el('td');
+				cell.colSpan = 3;
+				if (!g.prizes.length) {
+					note(cell, 'No shelf was read, so there is nothing it offered.');
+				} else {
+					var inner = el('table', 'nwi-prizes');
+					g.prizes.forEach(function (p) { hPrizeRow(inner, p); });
+					cell.appendChild(inner);
+				}
+				if (g.nopick.length) note(cell, 'In and never picked: ' + g.nopick.join(', '));
+				if (g.gone.length) note(cell, 'Kicked or removed: ' + g.gone.join(', '));
+				hold.appendChild(cell);
+				table.appendChild(hold);
+			}
+		});
+		body.appendChild(table);
+	}
+
+	// --- Finding one of anything ----------------------------------------------
+	//
+	// ONE BOX THAT SUGGESTS AS YOU TYPE. The host has a name in mind and does
+	// not want to pick a field first.
+	//
+	// A PREFIX MATCH RANKS ABOVE A SUBSTRING ONE, which is not a nicety here:
+	// two items on record are named "1" and "0", so typing "1" otherwise
+	// buries every item whose name merely contains a 1.
+	function hFinder(into, placeholder, options, chosen, onpick) {
+		var wrap = el('div', 'nwi-find');
+		var input = el('input');
+		input.type = 'text';
+		input.placeholder = placeholder;
+		input.value = chosen || '';
+		input.autocomplete = 'off';
+		wrap.appendChild(input);
+		var list = el('ul', 'nwi-sug');
+		list.style.display = 'none';
+		wrap.appendChild(list);
+		into.appendChild(wrap);
+
+		var at = -1, shown = [];
+		function paint() {
+			list.innerHTML = '';
+			shown.forEach(function (o, i) {
+				var li = el('li', i === at ? 'on' : null);
+				li.appendChild(el('span', 'nwi-sug-name', o.name));
+				li.appendChild(el('span', 'nwi-sug-n', o.note));
+				li.onmousedown = function (e) { e.preventDefault(); onpick(o.name); };
+				list.appendChild(li);
+			});
+			list.style.display = shown.length ? '' : 'none';
+		}
+		function rank() {
+			var q = input.value.toLowerCase();
+			shown = options.filter(function (o) {
+				return o.name.toLowerCase().indexOf(q) >= 0;
+			}).sort(function (a, b) {
+				var ap = a.name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
+				var bp = b.name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
+				if (ap !== bp) return ap - bp;
+				if (a.n !== b.n) return b.n - a.n;
+				return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+			}).slice(0, 40);
+			paint();
+		}
+		input.oninput = function () { at = -1; rank(); };
+		input.onfocus = rank;
+		input.onblur = function () {
+			setTimeout(function () { list.style.display = 'none'; }, 120);
+		};
+		input.onkeydown = function (e) {
+			if (e.key === 'ArrowDown') { at = Math.min(at + 1, shown.length - 1); paint(); e.preventDefault(); }
+			else if (e.key === 'ArrowUp') { at = Math.max(at - 1, 0); paint(); e.preventDefault(); }
+			else if (e.key === 'Enter') {
+				if (at >= 0 && shown[at]) onpick(shown[at].name);
+				else if (shown.length === 1) onpick(shown[0].name);
+				e.preventDefault();
+			} else if (e.key === 'Escape') { list.style.display = 'none'; }
+		};
+	}
+
+	function hStats(into, pairs) {
+		var row = el('div', 'nwi-stats');
+		pairs.forEach(function (p) {
+			var one = el('div', 'nwi-stat');
+			one.appendChild(el('b', null, String(p[0])));
+			one.appendChild(el('span', null, p[1]));
+			row.appendChild(one);
+		});
+		into.appendChild(row);
+	}
+
+	// How many players went for it, as a shape. The bar at one is the win and
+	// is green; two or more is the collision the game is named after.
+	function hHistogram(into, counts) {
+		var keys = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; });
+		var top = 0;
+		keys.forEach(function (k) { if (counts[k] > top) top = counts[k]; });
+		var h = el('div', 'nwi-hist');
+		keys.forEach(function (k) {
+			var bar = el('div', 'nwi-hbar');
+			bar.appendChild(el('div', 'nwi-hlab', k === 0 ? 'nobody picked it'
+				: k === 1 ? '1 player \u2014 won' : countWord(k, 'player')));
+			var run = el('div', 'nwi-hrun');
+			var fill = el('div', 'nwi-hfill ' + (k === 0 ? 'none' : k === 1 ? 'one' : 'many'));
+			fill.style.width = top ? Math.round(counts[k] / top * 100) + '%' : '0';
+			run.appendChild(fill);
+			bar.appendChild(run);
+			bar.appendChild(el('div', 'nwi-hn', String(counts[k])));
+			h.appendChild(bar);
+		});
+		into.appendChild(h);
+	}
+
+	// item name -> every shelf it has been on
+	function hItemIndex() {
+		var by = {};
+		history.games.forEach(function (g) {
+			g.prizes.forEach(function (p) {
+				if (p.qty === 0) return;          // picked, but not off this shelf
+				(by[p.item] || (by[p.item] = [])).push({ game: g, p: p });
+			});
+		});
+		return by;
+	}
+
+	function hByItem(body) {
+		var by = hItemIndex();
+		var names = Object.keys(by);
+		note(body, countWord(names.length, 'item') + ' have been on a shelf.');
+		hFinder(body, 'An item that has been a prize\u2026',
+			names.map(function (n) {
+				return { name: n, n: by[n].length, note: by[n].length + ' shelves' };
+			}), hItem, function (n) { hItem = n; drawHistory(); });
+
+		if (!hItem || !by[hItem]) { note(body, 'Pick an item to see how it has gone.'); return; }
+		var on = by[hItem];
+		var won = 0, nobody = 0, unwanted = 0, hist = { 0: 0, 1: 0 };
+		var sizes = {};
+		on.forEach(function (a) {
+			if (a.p.outcome === 'won') won++;
+			else if (a.p.outcome === 'nobody') nobody++;
+			else unwanted++;
+			var n = a.p.shown ? a.p.shown.split(', ').length : 0;
+			hist[n] = (hist[n] || 0) + 1;
+			sizes[a.p.qty] = (sizes[a.p.qty] || 0) + 1;
+		});
+
+		// APPEARANCES, NOT UNITS. A shelf row is one prize however many are in
+		// the stack -- 30 whet stones is one thing one player wins -- so every
+		// count here counts times on a shelf. Summing units would put "90 whet
+		// stones" beside "3 blankets" and invite comparing them.
+		hStats(body, [[on.length, 'times on a shelf'], [won, 'won'],
+			[nobody, 'nobody won it'], [unwanted, 'never picked']]);
+		note(body, 'How many players went for it:');
+		hHistogram(body, hist);
+
+		// A stack is indivisible: one prize, one winner, however many are in
+		// it. So quantity is something to slice by and never a multiplier on
+		// the counts above.
+		var keys = Object.keys(sizes).map(Number).sort(function (a, b) { return a - b; });
+		if (keys.length < 2) {
+			note(body, 'Only ever put up ' + (keys[0] > 1 ? 'in stacks of ' + keys[0]
+				: 'one at a time') + ', so there is nothing to compare.');
+		} else {
+			note(body, 'Put up as ' + keys.map(function (k) {
+				return (k > 1 ? '\u00d7' + k : 'single') + ' (' + sizes[k] + ')';
+			}).join(', ') + '.');
+		}
+
+		var table = el('table', 'nwi-prizes');
+		on.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
+			.forEach(function (a) { hPrizeRow(table, a.p, a.game.when); });
+		body.appendChild(table);
+	}
+
+	// player -> every game they were in
+	function hPlayerIndex() {
+		var by = {};
+		history.games.forEach(function (g) {
+			g.playing.forEach(function (name) {
+				var mine = null;
+				g.prizes.forEach(function (p) {
+					if (p.shown && p.shown.split(', ').indexOf(name) >= 0) mine = p;
+				});
+				(by[name] || (by[name] = [])).push({ game: g, p: mine });
+			});
+			g.gone.forEach(function (name) {
+				(by[name] || (by[name] = [])).push({ game: g, p: null, gone: true });
+			});
+		});
+		return by;
+	}
+
+	function hByPlayer(body) {
+		var by = hPlayerIndex();
+		var names = Object.keys(by);
+		note(body, countWord(names.length, 'player') + ' have been in a game.');
+		hFinder(body, 'A player who has played\u2026',
+			names.map(function (n) {
+				return { name: n, n: by[n].length, note: countWord(by[n].length, 'game') };
+			}), hPlayer, function (n) { hPlayer = n; drawHistory(); });
+
+		if (!hPlayer || !by[hPlayer]) { note(body, 'Pick a player to see how they have done.'); return; }
+		var mine = by[hPlayer];
+		var won = 0, lost = 0, quiet = 0, gone = 0;
+		mine.forEach(function (a) {
+			if (a.gone) gone++;
+			else if (!a.p) quiet++;
+			else if (a.p.outcome === 'won') won++;
+			else lost++;
+		});
+		hStats(body, [[mine.length, 'games'], [won, 'won'],
+			[lost, 'clashed, nobody won'], [quiet, 'never picked'],
+			[(won + lost) ? Math.round(won / (won + lost) * 100) + '%' : '\u2014',
+				'of their picks won']]);
+		if (gone) note(body, 'Kicked or removed from ' + countWord(gone, 'game') + '.');
+
+		var table = el('table', 'nwi-prizes');
+		mine.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
+			.forEach(function (a) {
+				if (a.p) { hPrizeRow(table, a.p, a.game.when); return; }
+				var tr = el('tr', 'unwanted');
+				tr.appendChild(el('td', 'nwi-qty', ''));
+				tr.appendChild(el('td', 'nwi-hitem', a.game.when));
+				var who = el('td', 'nwi-hwho');
+				who.appendChild(el('span', 'nwi-quiet',
+					a.gone ? 'kicked or removed' : 'never picked'));
+				tr.appendChild(who);
+				var out = el('td', 'nwi-hout');
+				out.appendChild(el('span', 'nwi-out-unwanted', a.gone ? 'out' : 'no pick'));
+				tr.appendChild(out);
+				table.appendChild(tr);
+			});
+		body.appendChild(table);
+	}
+
+	// Drawn ONCE, not on every answer: the section has to exist for the host
+	// to open, and after that it owns itself. drawHistory() repaints it when
+	// the host does something in it, and nothing else does.
+	var historyDrawn = false;
+
 	function draw(answer) {
 		if (!answer || !answer.ok) {
 			setStatus(answer && answer.error ? answer.error : 'no answer');
@@ -1224,6 +1636,14 @@
 			}
 		}
 		drawSettings(answer);
+		// ONCE. Everything above is rebuilt from this answer every three
+		// seconds; the history is not in this answer at all and must not be
+		// rebuilt, or the host's open game and search box would be thrown away
+		// on every poll.
+		if (!historyDrawn) {
+			historyDrawn = true;
+			drawHistory();
+		}
 	}
 
 	function start() {

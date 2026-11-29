@@ -90,12 +90,21 @@ int nwiSentCountOf(string value) {
 
 // What the record says about one winner, so the console knows which buttons
 // are still to press.
-string nwiPrizeState(string player) {
+// TAKING A GAME'S ROWS, so a game that is not the current one can be asked --
+// which is what the history view does for every game on record. The same split
+// nwiPlayers/nwiPicks/nwiTally keep, and for the same reason: everything that
+// reads a record has to be able to read an old one.
+string nwiPrizeStateIn(string [string] rows, string player) {
 	string want = "sent:" + player.to_lower_case();
-	foreach key, value in nwiRead() {
+	foreach key, value in rows {
 		if (key == want) return value;
 	}
 	return "";
+}
+
+// BELOW the version it calls: ASH resolves against what it has already read.
+string nwiPrizeState(string player) {
+	return nwiPrizeStateIn(nwiRead(), player);
 }
 
 boolean nwiPrizeSent(string player) {

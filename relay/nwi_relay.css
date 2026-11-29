@@ -466,3 +466,124 @@ button.nwi-quiet {
 	font-size: 11px;
 	font-weight: bold;
 }
+
+/* --- Every game so far ------------------------------------------------------
+ *
+ * The history section. It is not drawn by the poll, so unlike every other box
+ * on this page it can hold a text field without the repaint eating what is
+ * being typed into it.
+ */
+.nwi-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 0 0 8px;
+}
+
+.nwi-tabs .nwi-btn[aria-pressed="true"] {
+	border-color: #456;
+	background: #dde6ef;
+	font-weight: bold;
+}
+
+/* "Read them again", which is not one of the three and should not look like
+ * one of them. */
+.nwi-quiet-btn {
+	margin-left: auto;
+	color: #666;
+	font-size: 11px;
+}
+
+/* A game's own line in the list. */
+.nwi-hwhen { white-space: nowrap; font-weight: bold; width: 9em; }
+.nwi-htags { white-space: nowrap; text-align: right; font-size: 11px; }
+
+/* A link that is a button, because it does something on the page rather than
+ * going anywhere. */
+.nwi-link {
+	background: none;
+	border: 0;
+	color: #006;
+	cursor: pointer;
+	font: inherit;
+	padding: 0;
+	text-align: left;
+	text-decoration: underline;
+}
+
+/* --- A prize row, in any of the three views ---------------------------------
+ *
+ * THREE OUTCOMES AND NOT TWO. Won, contested so nobody gets it, and nobody
+ * picked it at all -- and the third is the commonest by a long way. It is grey
+ * rather than red: nobody lost those.
+ *
+ * A LEFT EDGE AS WELL AS A WASH. A three-percent tint is not a signal on a
+ * phone in daylight, and it is the only signal at all to somebody reading the
+ * green and the red alike.
+ */
+.nwi-prizes { width: 100%; border-collapse: collapse; }
+.nwi-prizes td { padding: 3px 5px; border-top: 1px solid #eee; vertical-align: baseline; }
+.nwi-prizes tr.won { background: #eef7ee; }
+.nwi-prizes tr.nobody { background: #f9eded; }
+.nwi-prizes tr.unwanted { background: #f6f6f2; }
+.nwi-prizes tr.won td:first-child { border-left: 3px solid #5a8a5a; }
+.nwi-prizes tr.nobody td:first-child { border-left: 3px solid #b06a6a; }
+.nwi-prizes tr.unwanted td:first-child { border-left: 3px solid #ccc; }
+
+.nwi-qty { white-space: nowrap; font-weight: bold; width: 3.5em; }
+.nwi-hitem { width: 40%; }
+.nwi-hwho { width: 38%; }
+.nwi-hout { white-space: nowrap; text-align: right; font-size: 11px; }
+
+.nwi-out-won { color: #274; font-weight: bold; }
+.nwi-out-nobody { color: #933; }
+.nwi-out-unwanted { color: #888; }
+
+/* --- Finding one ------------------------------------------------------------ */
+.nwi-find { position: relative; margin: 0 0 8px; }
+
+.nwi-find input {
+	border: 1px solid #aaa;
+	box-sizing: border-box;
+	font-family: inherit;
+	font-size: 13px;
+	padding: 3px 5px;
+	width: 100%;
+}
+
+.nwi-sug {
+	background: #fff;
+	border: 1px solid #aaa;
+	left: 0;
+	list-style: none;
+	margin: 2px 0 0;
+	max-height: 16em;
+	overflow: auto;
+	padding: 0;
+	position: absolute;
+	right: 0;
+	z-index: 5;
+}
+
+.nwi-sug li { cursor: pointer; display: flex; gap: 8px; padding: 3px 6px; }
+.nwi-sug li.on { background: #dde6ef; }
+.nwi-sug-name { flex: 1; }
+.nwi-sug-n { color: #777; font-size: 11px; white-space: nowrap; }
+
+/* --- Numbers ---------------------------------------------------------------- */
+.nwi-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; }
+.nwi-stat { min-width: 6em; }
+.nwi-stat b { display: block; font-size: 17px; line-height: 1.1; }
+.nwi-stat span { color: #666; font-size: 11px; }
+
+/* Plain divs: the page is inside KoLmafia's relay browser with no network, so
+ * nothing is fetched to draw five bars. */
+.nwi-hist { margin: 4px 0 8px; }
+.nwi-hbar { align-items: center; display: flex; gap: 6px; margin: 2px 0; }
+.nwi-hlab { color: #555; font-size: 11px; text-align: right; white-space: nowrap; width: 9.5em; }
+.nwi-hrun { background: #f3f3f3; flex: 1; height: 14px; }
+.nwi-hfill { height: 100%; }
+.nwi-hfill.one { background: #9ec49e; }
+.nwi-hfill.many { background: #d4a0a0; }
+.nwi-hfill.none { background: #d8d8d8; }
+.nwi-hn { color: #444; font-size: 11px; width: 2.5em; }

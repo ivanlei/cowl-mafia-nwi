@@ -41,6 +41,10 @@ void main() {
 	out.append("<div id='nwi-said'></div>\n");
 	out.append("<div id='nwi-body'></div>\n");
 	out.append("<div id='nwi-settings'></div>\n");
+	// ITS OWN CONTAINER, and draw() never writes to it. The history is asked
+	// for once when the host opens it and is not part of the three-second
+	// poll -- see drawHistory().
+	out.append("<div id='nwi-history'></div>\n");
 	out.append("</div>\n");
 
 	// At the end of <body>, and in order: nwi_relay.js reads nwiPwd at load.
