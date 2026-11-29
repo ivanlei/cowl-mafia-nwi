@@ -24,6 +24,16 @@
 	// rest, because "Close signups" and "Nudge" are not the same kind of thing
 	// and a row of identical buttons is how the wrong one gets pressed.
 
+	// A TITLE NAMES ITS OWN STAGE, in the stage's own word. The title is the
+	// box's heading and the status line both, and `nwi` in the gCLI prints the
+	// raw stage name -- so a host reading "nwi: tally" and looking at a box
+	// headed "Picks closed" had to work out for themselves that those were the
+	// same thing. Two of them did not match and both are below.
+	//
+	// idle AND done KEEP THEIR PLAIN ENGLISH. Those two stage names are
+	// internal words rather than anything a host would say, and "Idle" and
+	// "Done" as headings would be a worse page, not a better-matching one.
+	// Every other stage's name is a real word about the game, and says it.
 	var STAGES = {
 		idle: {
 			title: 'No game running',
@@ -46,7 +56,12 @@
 		// the names. A separate button would also let a host read the roster
 		// twice, once on its own and once on the way into the picks.
 		shelf: {
-			title: 'Prize shelf read',
+			// WAS "Prize shelf read", which named the move that got here rather
+			// than the stage it got to -- the only title in past tense, where
+			// its neighbours say "Signups are open" and "Picks are open". The
+			// shelf having been read is still plain from the box: the way out
+			// of it is reading the roster and opening the picks.
+			title: 'The prize shelf',
 			moves: [{ to: 'shelf', label: 'Refresh the shelf' }],
 			out: { to: 'picks', label: 'Read the roster and open the picks' }
 		},
@@ -60,7 +75,11 @@
 			out: { to: 'tally', label: 'Close the picks' }
 		},
 		tally: {
-			title: 'Picks closed',
+			// WAS "Picks closed", which named the stage that had just ENDED.
+			// Worse, `closed` above is already "Signups closed", so two
+			// different stages both read as "<something> closed" and the one
+			// the game was actually in was the one not named.
+			title: 'The tally',
 			moves: [],
 			out: { to: 'winners', label: 'Read the winners out and send the prizes' }
 		},
@@ -223,10 +242,26 @@
 		return due + ' minute warning is due';
 	}
 
+	// HOW MANY WENT, off the record's own row, as " \u00d730".
+	//
+	// The row is "ok|11107|30": state, item id, and how big the send was. A
+	// row from before 2026-11-29 has only two fields and a single prize has
+	// nothing worth saying, so both come back empty rather than as "\u00d71"
+	// -- a host scanning the winners list wants the surprising number to be
+	// the only one on it.
+	function sentMany(row) {
+		var bits = String(row || '').split('|');
+		if (bits.length < 3) return '';
+		var many = parseInt(bits[2], 10);
+		if (!(many > 1)) return '';
+		return ' \u00d7' + many;
+	}
+
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
 			countWord: countWord, REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
+			sentMany: sentMany,
 			CHANNELS: CHANNELS, typingIn: typingIn,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
@@ -629,9 +664,9 @@
 			// with when that happens, and it is the one that most needs a way
 			// to try again.
 			if (w.sent && w.sent.indexOf('ok') === 0) {
-				act.appendChild(el('span', 'nwi-quiet', 'sent'));
+				act.appendChild(el('span', 'nwi-quiet', 'sent' + sentMany(w.sent)));
 			} else if (w.sent && w.sent.indexOf('dry') === 0) {
-				act.appendChild(el('span', 'nwi-quiet', 'dry run'));
+				act.appendChild(el('span', 'nwi-quiet', 'dry run' + sentMany(w.sent)));
 			} else if (s.phase === 'prizes') {
 				if (w.sent && w.sent.indexOf('failed') === 0) {
 					act.appendChild(el('span', 'nwi-warnline', 'failed '));

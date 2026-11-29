@@ -115,34 +115,47 @@ void nwiCounted(int lines) {
 // with a player's prize list -- so nothing is sent over it.
 int NWI_KMAIL = 2000;
 
-// A comma-joined list cut into pieces that each fit, broken between entries
-// and never inside one.
+// A joined list cut into pieces that each fit, broken between entries and
+// never inside one.
 //
 // A SHELF CAN OUTGROW ONE KMAIL. Thirteen prizes is 282 characters and forty
 // is about 900, so an ordinary game is nowhere near it -- but a shelf of
 // eighty-odd would be, and the failure would be a player reading a list that
 // stopped early and believing it was the whole shelf.
-string [int] nwiChunk(string list, int room) {
+//
+// THE SEPARATOR IS GIVEN, not assumed to be ", ". The kmail now puts one prize
+// a line, and breaking that on a comma would cut inside a name rather than
+// between entries. It is worth saying that the comma was never quite safe
+// either: KoL item names contain commas -- it is why nwiSendPrize() names a
+// prize by id -- so a shelf holding one of those could be cut in the middle of
+// it. A newline cannot appear in an item name, so the kmail's own splitting is
+// exact for the first time.
+string [int] nwiChunk(string list, int room, string sep) {
 	string [int] out;
-	if (list == "") return out;
+	if (list == "" || sep == "") return out;
 	string rest = list;
 	while (rest.length() > room) {
 		// The last entry boundary that still fits. index_of walks forward, so
 		// this walks the breaks rather than the characters.
 		int cut = -1;
-		int at = rest.index_of(", ");
+		int at = rest.index_of(sep);
 		while (at >= 0 && at <= room) {
 			cut = at;
-			at = rest.index_of(", ", at + 1);
+			at = rest.index_of(sep, at + 1);
 		}
 		// One entry longer than a whole kmail: nothing to do but let it go
 		// long rather than lose it.
 		if (cut < 0) break;
 		out[count(out)] = rest.substring(0, cut);
-		rest = rest.substring(cut + 2);
+		rest = rest.substring(cut + sep.length());
 	}
 	out[count(out)] = rest;
 	return out;
+}
+
+// BELOW the version it calls: ASH resolves against what it has already read.
+string [int] nwiChunk(string list, int room) {
+	return nwiChunk(list, room, ", ");
 }
 
 boolean nwiKmail(string who, string text) {

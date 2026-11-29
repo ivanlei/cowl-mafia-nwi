@@ -33,6 +33,14 @@ void check(string what, int got, int want) {
 	}
 }
 
+void checkSame(string what, string got, string want) {
+	if (got == want) print("ok   " + what + ": " + got);
+	else {
+		print("FAIL " + what + ": got \"" + got + "\", wanted \"" + want + "\"", "red");
+		failures = failures + 1;
+	}
+}
+
 void main() {
 	string page = file_to_buffer("data/managecollectionshelves.html").to_string();
 	if (page == "") {
@@ -78,6 +86,41 @@ void main() {
 	negative.count = -2;
 	odd[$item[soda water]] = negative;
 	check("and so is a negative one", nwiPrizeCountOf(odd, $item[soda water]), 1);
+
+	// --- What the record says it sent -----------------------------------------
+	//
+	// THE SECOND HALF OF THE SAME BUG. The quantity above is now decided
+	// correctly, and until this change the record could not show whether it
+	// had been: a prize that went short left `ok|11107` behind, which is byte
+	// for byte what a correct send leaves. The bug was found in KoLmafia's
+	// session log, and a regression would have had to be found the same way.
+	//
+	// Written and read through one pair of functions, because five call sites
+	// building the string by hand is how the reader and the writer drift.
+	// The id is asked of KoLmafia rather than written out, the way
+	// nwi_game.test.ash does it: a literal here would pin nothing the shape
+	// does not and would fail the day KoL renumbered an item.
+	string blanketRow = nwiSentRow("ok", $item[Hodgman's blanket], 3);
+	checkSame("a sent row says the state, the item and how many", blanketRow,
+		"ok|" + $item[Hodgman's blanket].to_int() + "|3");
+	check("and the count reads back", nwiSentCountOf(blanketRow), 3);
+	check("double digits too", nwiSentCountOf("ok|11598|30"), 30);
+
+	// 0 IS "THE RECORD DOES NOT SAY", NOT "NONE WENT", and the difference
+	// matters because every game played up to 2026-11-29 wrote two fields.
+	// Answering 1 for those would have invented the exact wrong number for
+	// the stacks of thirty that prompted the whole change.
+	check("a row from before the count says nothing",
+		nwiSentCountOf("ok|11598"), 0);
+	check("and so does an empty row", nwiSentCountOf(""), 0);
+
+	// A failed send is recorded with the size of the send that did not happen,
+	// so "a send of thirty failed" is distinguishable from "a send of one
+	// failed" without going to the shelf for it.
+	string mugRow = nwiSentRow("failed", $item[Frosty's frosty mug], 11);
+	checkSame("a failed row still says how big the send was", mugRow,
+		"failed|" + $item[Frosty's frosty mug].to_int() + "|11");
+	check("and it reads back as eleven", nwiSentCountOf(mugRow), 11);
 
 	if (failures == 0) print("nwi_prizes: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
