@@ -194,7 +194,7 @@ void main(string ... words) {
 			print("nwi: the \"" + nwiShelfName() + "\" shelf has nothing on it", "red");
 			return;
 		}
-		nwiMailShelf(rest, nwiShelfListOf(mailing.prizes));
+		nwiMailShelf(rest, mailing.prizes);
 		print("nwi: kmailed " + count(mailing.prizes) + " prizes to " + rest, "green");
 		return;
 	case "testpick":

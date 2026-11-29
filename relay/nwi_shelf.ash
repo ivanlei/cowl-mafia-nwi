@@ -195,14 +195,25 @@ string [int] nwiUnmailable() {
 // Taking a prize map rather than a game's rows, so something which has read
 // the live Display Case and kept no record -- `nwi shelfmail`, `nwi testpick`
 // -- words the shelf exactly as a game does.
-string nwiShelfListOf(nwi_prize [item] shelf) {
+// SEPARATED BY WHATEVER IS ASKED FOR, because the same shelf is read in two
+// places that cannot carry the same thing. A kmail is a page the player reads
+// standing at the Display Case, and players asked for one prize a line so they
+// can run an eye down it -- "\n". A chat line cannot hold a newline at all, so
+// the private-message fallback is still ", ". One shelf, two renderings, and
+// the sender picks.
+string nwiShelfListOf(nwi_prize [item] shelf, string sep) {
 	string out = "";
 	foreach what, prize in shelf {
-		if (out != "") out = out + ", ";
+		if (out != "") out = out + sep;
 		out = out + nwiItemName(what);
 		if (prize.count > 1) out = out + " (" + prize.count + ")";
 	}
 	return out;
+}
+
+// BELOW the version it calls: ASH resolves against what it has already read.
+string nwiShelfListOf(nwi_prize [item] shelf) {
+	return nwiShelfListOf(shelf, ", ");
 }
 
 string nwiShelfList(string [string] rows) {

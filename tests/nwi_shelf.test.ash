@@ -102,6 +102,31 @@ void main() {
 	check("every prize is in it", count(said.split_string(", ")), count(prizes));
 	check("an empty shelf words as nothing", nwiShelfListOf(nwiShelfOn(page, 9)), "");
 
+	// --- One prize a line, for the kmail ---------------------------------------
+	//
+	// WHAT THE PLAYERS ASKED FOR after the game on 2026-11-29: a comma-run of
+	// thirteen names is a paragraph to pick through, and a column is something
+	// you run an eye down standing at your Display Case.
+	string column = nwiShelfListOf(prizes, "\n");
+	check("a line a prize", count(column.split_string("\n")), count(prizes));
+	check("the counts come with them",
+		column.contains_text("Hodgman's blanket (3)"), true);
+	check("and no commas were left joining them",
+		column.contains_text("), "), false);
+
+	// THE INVARIANT THE FALLBACK RESTS ON. A kmail that will not go is sent as
+	// a private message instead, and a chat line cannot carry a newline -- so
+	// nwiMailShelf() turns the column back into a comma list for that one
+	// path. Turning it BACK is safe in a way that taking the comma list apart
+	// would not be: an item name can hold a comma and cannot hold a newline.
+	check("the column reads back as the comma list",
+		column.replace_string("\n", ", "), said);
+
+	// The default is still what every other caller gets.
+	check("asking for no separator is still commas", nwiShelfListOf(prizes), said);
+	check("an empty shelf is nothing however it is joined",
+		nwiShelfListOf(nwiShelfOn(page, 9), "\n"), "");
+
 	if (failures == 0) print("nwi_shelf: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
 }

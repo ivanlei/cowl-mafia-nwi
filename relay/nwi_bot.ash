@@ -130,38 +130,64 @@ void nwiBotLateJoin(string sender, string said) {
 // exactly what a player asking for it gets -- the same template, the same
 // splitting, the same private-message fallback. A host checking the wording
 // before a game should be reading the real thing.
-void nwiMailShelf(string who, string list) {
+// ONE PRIZE A LINE, which is what the players asked for after the game on
+// 2026-11-29: a comma-run of thirteen names is one paragraph to pick through,
+// and a column is something you run an eye down while standing at your Display
+// Case. KoL keeps the line breaks -- KoLmafia's own /recent mails a chat log
+// joined with "\n" the same way, and a received kmail comes back with <br> in
+// it -- so nothing has to be encoded for this to work.
+//
+// THE FALLBACK STILL GETS COMMAS. If the kmail will not go the list goes by
+// private message instead, and a chat line cannot carry a newline: nwiSayTo()
+// splits on spaces and would post the breaks into the graf. So the piece is
+// turned back into a comma list for that one path. Turning it BACK is safe in
+// a way that taking it apart would not be -- an item name can hold a comma and
+// cannot hold a newline.
+//
+// TAKES THE SHELF, NOT A LIST ALREADY JOINED, since it now needs the same
+// prizes said two ways and a joined string cannot be taken apart again.
+void nwiMailShelf(string who, nwi_prize [item] shelf) {
 	// ROOM FOR THE WORDS AROUND IT. The template carries a sentence and the
 	// shelf's name, and a split list carries "(2 of 3)" as well, so the
 	// entries get what is left of KoL's 2000 rather than all of it. Measured
 	// by filling the template with nothing and counting what that costs.
-	string frame = nwiFill(nwiSayShelfList(), "shelf", nwiShelfName());
-	frame = nwiFill(frame, "items", "");
-	int room = NWI_KMAIL - frame.length() - 16;
+	// NAMED ONCE, FILLED TWICE. `said` still carries <items> -- what is
+	// measured is `empty`, the same sentence with nothing in it. Filling the
+	// measured one would leave no <items> to put the prizes in, and every
+	// kmail would go out as the sentence alone.
+	string said = nwiFill(nwiSayShelfList(), "shelf", nwiShelfName());
+	string empty = nwiFill(said, "items", "");
+	int room = NWI_KMAIL - empty.length() - 16;
 
-	string [int] parts = nwiChunk(list, room);
+	string [int] parts = nwiChunk(nwiShelfListOf(shelf, "\n"), room, "\n");
 	foreach i, chunk in parts {
-		string body = nwiFill(nwiSayShelfList(), "shelf", nwiShelfName());
-		body = nwiFill(body, "items", chunk);
+		// A LINE OF ITS OWN FOR THE FIRST PRIZE TOO. The template reads "On
+		// the shelf marked <shelf>: <items>", so without this the first name
+		// hangs on the end of the sentence and the rest form a column under
+		// it. The break is put here rather than in the setting because a
+		// KoLmafia preference is one line of a file and cannot hold one.
+		string body = nwiFill(said, "items", "\n" + chunk);
+		string flat = nwiFill(said, "items", chunk.replace_string("\n", ", "));
 		// Numbered only when there is more than one, so the ordinary case --
 		// which is every game anybody has played -- reads as one sentence.
 		if (count(parts) > 1) {
-			body = body + " (" + (i + 1) + " of " + count(parts) + ")";
+			body = body + "\n(" + (i + 1) + " of " + count(parts) + ")";
+			flat = flat + " (" + (i + 1) + " of " + count(parts) + ")";
 		}
 		// A private message is the fallback for each piece on its own: if the
 		// kmail will not go for one it will not go for the next, but the
 		// player should still get what there is.
-		if (!nwiKmail(who, body)) nwiSayTo(who, body);
+		if (!nwiKmail(who, body)) nwiSayTo(who, flat);
 	}
 }
 
 void nwiBotShelf(string sender) {
-	string list = nwiShelfList();
-	if (list == "") {
+	nwi_prize [item] shelf = nwiShelf();
+	if (count(shelf) == 0) {
 		nwiSayTo(sender, nwiSayShelfNotUp());
 		return;
 	}
-	nwiMailShelf(sender, list);
+	nwiMailShelf(sender, shelf);
 }
 
 void nwiChat(string sender, string message, string channel) {
