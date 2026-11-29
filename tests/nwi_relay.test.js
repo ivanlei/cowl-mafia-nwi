@@ -368,5 +368,30 @@ check('and just past it, gone',
 check('nothing marked, nothing said', nwi.copiedMark(null, 'x', NOW), '');
 check('and a row with no name never matches', nwi.copiedMark(JUST, '', NOW), '');
 
+// --- Finding a player by either name -----------------------------------------
+//
+// A player is listed under what the host calls them, so a host typing the name
+// they just read in chat was finding nothing at all. `alt` carries KoL's own
+// name and is matched the same way.
+
+check('a prize row copies the shown names',
+	nwi.copyList({ who: 'Dr Ragon, Skent', shown: 'DocR, Master Skent' }),
+	'DocR, Master Skent');
+
+// The ranking is what makes a cross-name match usable rather than merely
+// possible: a prefix on EITHER name beats a substring on either.
+check('a prefix on the nickname sorts first',
+	nwi.rankNames([{ name: 'DocR', alt: 'Dr Ragon', n: 1 },
+		{ name: 'Birdy', alt: 'amoebalady', n: 9 }], 'd')[0].name, 'DocR');
+check('a prefix on the KoL name counts the same',
+	nwi.rankNames([{ name: 'Birdy', alt: 'amoebalady', n: 9 },
+		{ name: 'DocR', alt: 'Dr Ragon', n: 1 }], 'amoeb')[0].name, 'Birdy');
+check('and the KoL name finds them with no letters in common',
+	nwi.rankNames([{ name: 'DocR', alt: 'Dr Ragon', n: 1 }], 'ragon').length, 1);
+check('somebody matching neither is not offered',
+	nwi.rankNames([{ name: 'DocR', alt: 'Dr Ragon', n: 1 }], 'zzz').length, 0);
+// With no alt at all -- an item, which has only the one name.
+check('one name still works', nwi.rankNames([{ name: 'pie crust', n: 3 }], 'pie').length, 1);
+
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

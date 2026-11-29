@@ -81,6 +81,16 @@ void main() {
 	checkHas("and the record says seven went", j, "\"sent\":\"ok|"
 		+ $item[Hodgman's blanket].to_int() + "|7\"");
 
+	// BOTH NAMES FOR EVERY PLAYER, because the search has to find somebody
+	// under either. A host who only knows them as "Dowel" and a host typing
+	// the name they just read in chat are the same host on different days,
+	// and one of them was finding nothing at all.
+	checkHas("a player carries their KoL name", j, "\"who\":\"nwiTestAlder\"");
+	checkHas("and what the host calls them", j, "\"shown\":\"nwiTestAlder\"");
+	// A kicked player is in the same shape, not a bare string -- the page maps
+	// over `gone` and would print [object Object] otherwise.
+	checkHas("a kicked player too", j, "\"who\":\"nwiTestDogwood\"");
+
 	// BOTH NAMINGS, because the page prints one and acts on the other.
 	checkHas("the losers are named", j, "nwiTestBirch, nwiTestCedar");
 	checkHas("the kicked player is kept, not dropped", j, "nwiTestDogwood");

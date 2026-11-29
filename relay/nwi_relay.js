@@ -355,12 +355,50 @@
 		return copiedMark(copied, key, now);
 	}
 
+	// EITHER NAME FINDS THEM. A player is listed under what the host calls
+	// them, and a host typing the name they just read in chat was finding
+	// nothing at all -- so `alt` carries KoL's own name and is matched the
+	// same way. An item has no alt: it has only the one name.
+	//
+	// WHICHEVER NAME MATCHED is what the prefix ranking is about, so typing
+	// "ragon" ranks "DocR" by where it hit in "Dr Ragon" and not by the word
+	// on the button. A prefix match ranks above a substring one, which is not
+	// a nicety: two items on record are named "1" and "0", so typing "1"
+	// otherwise buries every item whose name merely contains a 1.
+	//
+	// Out here rather than inside the finder because a rule buried in a
+	// closure can only be checked by driving a browser, and this one has four
+	// cases that a test should be able to state in a line each.
+	function nameHit(o, q) {
+		var i = o.name.toLowerCase().indexOf(q);
+		if (i >= 0) return i;
+		if (!o.alt) return -1;
+		var j = o.alt.toLowerCase().indexOf(q);
+		return j < 0 ? -1 : j;
+	}
+
+	function rankNames(options, typed) {
+		var q = String(typed || '').toLowerCase();
+		return options.filter(function (o) {
+			return nameHit(o, q) >= 0;
+		}).sort(function (a, b) {
+			var ap = nameHit(a, q) === 0 ? 0 : 1;
+			var bp = nameHit(b, q) === 0 ? 0 : 1;
+			if (ap !== bp) return ap - bp;
+			// Then whoever has more of them: a player with nine games is more
+			// likely the one being looked for than one with a single game.
+			if (a.n !== b.n) return b.n - a.n;
+			return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+		}).slice(0, 40);
+	}
+
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
 			countWord: countWord, REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
 			sentMany: sentMany,
 			copyList: copyList, copiedMark: copiedMark,
+			rankNames: rankNames,
 			COPIED_FOR: COPIED_FOR,
 			CHANNELS: CHANNELS, typingIn: typingIn,
 			PLAY_IN_PREF: PLAY_IN_PREF };
@@ -1274,17 +1312,55 @@
 	// A prize row, in whichever view. The quantity is said only when it is not
 	// one: most prizes are one of a thing and "x1" on every row is how the one
 	// saying x30 stops being noticed.
-	function hPrizeRow(table, p, firstCell) {
+	// `when` puts a date in front, for the views that list one prize from each
+	// of many games. `mine` is the player being looked at, if any: their own
+	// name comes out of the pickers, because a row on their own page that
+	// reads "Skent" when you searched for Skent says nothing -- what is worth
+	// the column is who ELSE wanted it.
+	// `how` is {when, mine, noItem}:
+	//   when   -- a date in front, for the views that list one prize out of
+	//             each of many games;
+	//   mine   -- the player being looked at. Their own name comes out of the
+	//             pickers, because a row on their own page that reads "Skent"
+	//             when you searched for Skent says nothing: what is worth the
+	//             column is who ELSE wanted it;
+	//   noItem -- the item is the thing that was searched for, so printing it
+	//             on all eighteen of its own rows is a column of one repeated
+	//             word.
+	function hPrizeRow(table, p, how) {
+		how = how || {};
 		var tr = el('tr', p.outcome);
 		tr.appendChild(el('td', 'nwi-qty', p.qty > 1 ? '\u00d7' + p.qty : ''));
-		var what = el('td', 'nwi-hitem');
-		what.appendChild(document.createTextNode(firstCell !== undefined ? firstCell : p.item));
-		if (firstCell === undefined && p.qty === 0) {
-			what.appendChild(el('span', 'nwi-quiet', ' (not on the final shelf)'));
+		if (how.when !== undefined) tr.appendChild(el('td', 'nwi-hwhen', how.when));
+
+		// WHAT THEY WON, and not only that they won. This cell used to be
+		// replaced by the date in both of the searching views, so a player's
+		// page listed ten games and never once said what was in them.
+		if (!how.noItem) {
+			var what = el('td', 'nwi-hitem');
+			what.appendChild(document.createTextNode(p.item));
+			if (p.qty === 0) {
+				what.appendChild(el('span', 'nwi-quiet', ' (not on the final shelf)'));
+			}
+			tr.appendChild(what);
 		}
-		tr.appendChild(what);
 
 		var who = el('td', 'nwi-hwho');
+		var mine = how.mine;
+		if (mine) {
+			var others = (p.shown || '').split(', ').filter(function (n) {
+				return n && n !== mine;
+			});
+			if (others.length) {
+				who.appendChild(el('span', 'nwi-quiet', 'also ' + others.join(', ')));
+			} else {
+				who.appendChild(el('span', 'nwi-quiet', 'nobody else wanted it'));
+			}
+			tr.appendChild(who);
+			hPrizeOutcome(tr, p);
+			table.appendChild(tr);
+			return;
+		}
 		if (p.shown) {
 			// The names are a button here too, for the same reason they are in
 			// the live losers box: the host is writing about these people.
@@ -1308,22 +1384,23 @@
 			who.appendChild(el('span', 'nwi-quiet', 'nobody picked it'));
 		}
 		tr.appendChild(who);
+		hPrizeOutcome(tr, p);
+		table.appendChild(tr);
+	}
 
+	function hPrizeOutcome(tr, p) {
 		var out = el('td', 'nwi-hout');
 		out.appendChild(el('span', 'nwi-out-' + p.outcome, H_OUT[p.outcome]));
-		if (p.outcome === 'won' && p.sent) {
+		if (p.outcome === 'won' && p.sent && p.sent.indexOf('ok') === 0) {
 			var many = sentMany(p.sent);
-			if (p.sent.indexOf('ok') === 0) {
-				out.appendChild(document.createElement('br'));
-				// A game from before the count was written down says so rather
-				// than inventing a number. See nwiSentCountOf().
-				out.appendChild(many
-					? el('span', 'nwi-quiet', 'sent' + many)
-					: el('span', 'nwi-quiet', p.qty > 1 ? 'sent, count not recorded' : 'sent'));
-			}
+			out.appendChild(document.createElement('br'));
+			// A game from before the count was written down says so rather
+			// than inventing a number. See nwiSentCountOf().
+			out.appendChild(many
+				? el('span', 'nwi-quiet', 'sent' + many)
+				: el('span', 'nwi-quiet', p.qty > 1 ? 'sent, count not recorded' : 'sent'));
 		}
 		tr.appendChild(out);
-		table.appendChild(tr);
 	}
 
 	function hGames(body) {
@@ -1360,7 +1437,14 @@
 					cell.appendChild(inner);
 				}
 				if (g.nopick.length) note(cell, 'In and never picked: ' + g.nopick.join(', '));
-				if (g.gone.length) note(cell, 'Kicked or removed: ' + g.gone.join(', '));
+				// `gone` is {who, shown} now, not a bare name -- joining it
+				// straight would print [object Object] on the row of a game
+				// somebody was kicked from.
+				if (g.gone.length) {
+					note(cell, 'Kicked or removed: ' + g.gone.map(function (w) {
+						return w.shown;
+					}).join(', '));
+				}
 				hold.appendChild(cell);
 				table.appendChild(hold);
 			}
@@ -1394,7 +1478,13 @@
 			list.innerHTML = '';
 			shown.forEach(function (o, i) {
 				var li = el('li', i === at ? 'on' : null);
-				li.appendChild(el('span', 'nwi-sug-name', o.name));
+				var who = el('span', 'nwi-sug-name', o.name);
+				// Said once when they are the same word: a nickname that is
+				// just their name is not a second thing to read.
+				if (o.alt && o.alt !== o.name) {
+					who.appendChild(el('span', 'nwi-quiet', ' \u2014 ' + o.alt));
+				}
+				li.appendChild(who);
 				li.appendChild(el('span', 'nwi-sug-n', o.note));
 				li.onmousedown = function (e) { e.preventDefault(); onpick(o.name); };
 				list.appendChild(li);
@@ -1402,16 +1492,7 @@
 			list.style.display = shown.length ? '' : 'none';
 		}
 		function rank() {
-			var q = input.value.toLowerCase();
-			shown = options.filter(function (o) {
-				return o.name.toLowerCase().indexOf(q) >= 0;
-			}).sort(function (a, b) {
-				var ap = a.name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
-				var bp = b.name.toLowerCase().indexOf(q) === 0 ? 0 : 1;
-				if (ap !== bp) return ap - bp;
-				if (a.n !== b.n) return b.n - a.n;
-				return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
-			}).slice(0, 40);
+			shown = rankNames(options, input.value);
 			paint();
 		}
 		input.oninput = function () { at = -1; rank(); };
@@ -1521,24 +1602,29 @@
 
 		var table = el('table', 'nwi-prizes');
 		on.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
-			.forEach(function (a) { hPrizeRow(table, a.p, a.game.when); });
+			.forEach(function (a) { hPrizeRow(table, a.p, { when: a.game.when, noItem: true }); });
 		body.appendChild(table);
 	}
 
 	// player -> every game they were in
+	// KEYED ON WHAT THE HOST CALLS THEM, because that is what a prize row's
+	// `shown` holds and the two have to meet. KoL's own name rides along so
+	// the search can find them under either -- see where() in hFinder.
 	function hPlayerIndex() {
 		var by = {};
+		function seat(w, g, p, gone) {
+			var o = by[w.shown] || (by[w.shown] = { who: w.who, games: [] });
+			o.games.push({ game: g, p: p, gone: gone });
+		}
 		history.games.forEach(function (g) {
-			g.playing.forEach(function (name) {
+			g.playing.forEach(function (w) {
 				var mine = null;
 				g.prizes.forEach(function (p) {
-					if (p.shown && p.shown.split(', ').indexOf(name) >= 0) mine = p;
+					if (p.shown && p.shown.split(', ').indexOf(w.shown) >= 0) mine = p;
 				});
-				(by[name] || (by[name] = [])).push({ game: g, p: mine });
+				seat(w, g, mine, false);
 			});
-			g.gone.forEach(function (name) {
-				(by[name] || (by[name] = [])).push({ game: g, p: null, gone: true });
-			});
+			g.gone.forEach(function (w) { seat(w, g, null, true); });
 		});
 		return by;
 	}
@@ -1547,13 +1633,14 @@
 		var by = hPlayerIndex();
 		var names = Object.keys(by);
 		note(body, countWord(names.length, 'player') + ' have been in a game.');
-		hFinder(body, 'A player who has played\u2026',
+		hFinder(body, 'A player, by either name\u2026',
 			names.map(function (n) {
-				return { name: n, n: by[n].length, note: countWord(by[n].length, 'game') };
+				return { name: n, alt: by[n].who, n: by[n].games.length,
+					note: countWord(by[n].games.length, 'game') };
 			}), hPlayer, function (n) { hPlayer = n; drawHistory(); });
 
 		if (!hPlayer || !by[hPlayer]) { note(body, 'Pick a player to see how they have done.'); return; }
-		var mine = by[hPlayer];
+		var mine = by[hPlayer].games;
 		var won = 0, lost = 0, quiet = 0, gone = 0;
 		mine.forEach(function (a) {
 			if (a.gone) gone++;
@@ -1565,15 +1652,20 @@
 			[lost, 'clashed, nobody won'], [quiet, 'never picked'],
 			[(won + lost) ? Math.round(won / (won + lost) * 100) + '%' : '\u2014',
 				'of their picks won']]);
+		// Said under the numbers, since "10 games" above already counts them.
+		if (by[hPlayer].who !== hPlayer) {
+			note(body, 'KoL knows them as ' + by[hPlayer].who + '.');
+		}
 		if (gone) note(body, 'Kicked or removed from ' + countWord(gone, 'game') + '.');
 
 		var table = el('table', 'nwi-prizes');
 		mine.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
 			.forEach(function (a) {
-				if (a.p) { hPrizeRow(table, a.p, a.game.when); return; }
+				if (a.p) { hPrizeRow(table, a.p, { when: a.game.when, mine: hPlayer }); return; }
 				var tr = el('tr', 'unwanted');
 				tr.appendChild(el('td', 'nwi-qty', ''));
-				tr.appendChild(el('td', 'nwi-hitem', a.game.when));
+				tr.appendChild(el('td', 'nwi-hwhen', a.game.when));
+				tr.appendChild(el('td', 'nwi-hitem', ''));
 				var who = el('td', 'nwi-hwho');
 				who.appendChild(el('span', 'nwi-quiet',
 					a.gone ? 'kicked or removed' : 'never picked'));

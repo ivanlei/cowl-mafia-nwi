@@ -29,6 +29,12 @@ import <nwi_prizes.ash>
 
 // --- One game ------------------------------------------------------------------
 
+// One player, said both ways. See the comment on "playing" below for why both.
+void nwiHistoryWho(buffer out, string name) {
+	out.append("{\"who\":" + nwiQuote(name));
+	out.append(",\"shown\":" + nwiQuote(nwiShown(name)) + "}");
+}
+
 // A prize row: what it was, how many, who went for it, and how that ended.
 void nwiHistoryPrize(buffer out, boolean first, item what, int qty,
 		string pickers, string outcome, string sent) {
@@ -54,24 +60,28 @@ void nwiHistoryGame(buffer out, string id) {
 	nwi_tally got = nwiTally(rows);
 	nwi_prize [item] shelf = nwiShelf(rows);
 
-	// Who was in it, and who was taken out of it. A kick is a state rather
-	// than a deletion, so the record still says who was there.
+	// BOTH NAMES, EVERY TIME somebody is named. `shown` is what the host calls
+	// them and is what the page prints and matches prizes by; `who` is KoL's
+	// own, and the search has to find them under it -- a host who only knows
+	// somebody as "Dowel" and a host typing the name they see in chat are the
+	// same host on different days, and one of them was finding nothing.
 	out.append(",\"playing\":[");
 	boolean f = true;
 	foreach key, who in all {
 		if (who.state != "in") continue;
 		nwiComma(out, f); f = false;
-		out.append(nwiQuote(nwiShown(who.name)));
+		nwiHistoryWho(out, who.name);
 	}
 	out.append("],\"gone\":[");
 	f = true;
 	foreach key, who in all {
 		if (who.state == "in") continue;
 		nwiComma(out, f); f = false;
-		out.append(nwiQuote(nwiShown(who.name)));
+		nwiHistoryWho(out, who.name);
 	}
 	// In, and never picked anything. A fact about players rather than prizes,
-	// so it sits beside them and not in the shelf below.
+	// so it sits beside them and not in the shelf below. A plain name here:
+	// it is a line of text under the shelf and nothing searches it.
 	out.append("],\"nopick\":[");
 	f = true;
 	foreach key, who in all {
