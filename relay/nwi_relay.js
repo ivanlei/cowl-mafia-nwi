@@ -24,6 +24,16 @@
 	// rest, because "Close signups" and "Nudge" are not the same kind of thing
 	// and a row of identical buttons is how the wrong one gets pressed.
 
+	// A TITLE NAMES ITS OWN STAGE, in the stage's own word. The title is the
+	// box's heading and the status line both, and `nwi` in the gCLI prints the
+	// raw stage name -- so a host reading "nwi: tally" and looking at a box
+	// headed "Picks closed" had to work out for themselves that those were the
+	// same thing. Two of them did not match and both are below.
+	//
+	// idle AND done KEEP THEIR PLAIN ENGLISH. Those two stage names are
+	// internal words rather than anything a host would say, and "Idle" and
+	// "Done" as headings would be a worse page, not a better-matching one.
+	// Every other stage's name is a real word about the game, and says it.
 	var STAGES = {
 		idle: {
 			title: 'No game running',
@@ -46,7 +56,12 @@
 		// the names. A separate button would also let a host read the roster
 		// twice, once on its own and once on the way into the picks.
 		shelf: {
-			title: 'Prize shelf read',
+			// WAS "Prize shelf read", which named the move that got here rather
+			// than the stage it got to -- the only title in past tense, where
+			// its neighbours say "Signups are open" and "Picks are open". The
+			// shelf having been read is still plain from the box: the way out
+			// of it is reading the roster and opening the picks.
+			title: 'The prize shelf',
 			moves: [{ to: 'shelf', label: 'Refresh the shelf' }],
 			out: { to: 'picks', label: 'Read the roster and open the picks' }
 		},
@@ -60,7 +75,11 @@
 			out: { to: 'tally', label: 'Close the picks' }
 		},
 		tally: {
-			title: 'Picks closed',
+			// WAS "Picks closed", which named the stage that had just ENDED.
+			// Worse, `closed` above is already "Signups closed", so two
+			// different stages both read as "<something> closed" and the one
+			// the game was actually in was the one not named.
+			title: 'The tally',
 			moves: [],
 			out: { to: 'winners', label: 'Read the winners out and send the prizes' }
 		},
