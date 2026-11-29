@@ -1,0 +1,356 @@
+// nwi_api.ash -- the one endpoint behind the console.
+//
+// Every button on the page is a GET to here with `do=<move>`, and every answer
+// is the WHOLE state of the game plus what that move just did. One endpoint
+// and one shape, so the page has one thing to render and cannot show a roster
+// from one request beside a tally from another.
+//
+// THE PASSWORD HASH IS THE DOOR. KoLmafia serves anything in relay/ to
+// anything that can reach the relay port, so a move that sends somebody's
+// prize away has to prove it came from the page KoLmafia itself rendered.
+// my_hash() is the same check every one of KoL's own forms makes.
+//
+// A STALE PAGE IS THE COMMON CASE, not an attack: the hash changes when the
+// character logs in again, and a console left open over a login is a console
+// whose buttons would otherwise fail silently. It is refused with a reason the
+// page can show.
+
+import <nwi_run.ash>
+
+// --- Writing it out ----------------------------------------------------------
+
+string nwiQuote(string text) {
+	string out = text;
+	out = out.replace_string("\\", "\\\\");
+	out = out.replace_string("\"", "\\\"");
+	out = out.replace_string("\n", " ");
+	out = out.replace_string("\t", " ");
+	return "\"" + out + "\"";
+}
+
+void nwiComma(buffer out, boolean first) {
+	if (!first) out.append(",");
+}
+
+// --- The state ------------------------------------------------------------------
+
+void nwiStateJson(buffer out) {
+	string stage = nwiPhase();
+	// READ ONCE AND HANDED DOWN. Each of these used to fold the game file for
+	// itself, so one poll rebuilt the same map a dozen times -- and worse,
+	// from a dozen separate reads, so a PM landing mid-answer could put the
+	// tally and the roster a message apart. The row-taking overloads exist;
+	// this is what they are for.
+	string [string] rows = nwiRead();
+	nwi_tally got = nwiTally(rows);
+	nwi_prize [item] shelf = nwiShelf(rows);
+	nwi_pick [string] picks = nwiPicks(rows);
+
+	out.append("\"phase\":" + nwiQuote(stage));
+	out.append(",\"game\":" + nwiQuote(nwiGameId()));
+	out.append(",\"dryRun\":" + (nwiDryRun() ? "true" : "false"));
+	out.append(",\"shelfName\":" + nwiQuote(nwiShelfName()));
+	out.append(",\"talkieFrequency\":" + nwiQuote(nwiTalkieFrequency()));
+	out.append(",\"playIn\":" + nwiQuote(nwiPlayIn()));
+	out.append(",\"autoClose\":" + (nwiAutoClose() ? "true" : "false"));
+	out.append(",\"announceEvery\":" + nwiAnnounceEvery());
+	// A FIELD A CHANNEL rather than a list, so the page can draw a tick for
+	// each one against a name it already knows, and an unticked channel is
+	// `false` rather than an absence -- a missing key and a channel turned off
+	// would otherwise draw the same and only one of them is a setting.
+	//
+	// `firstChannel`, not `first`: the roster below declares a `first` of its
+	// own in this same function, and ASH treats a second declaration of a name
+	// as an error rather than a shadow.
+	out.append(",\"channels\":{");
+	boolean firstChannel = true;
+	foreach i, channel in nwiChannelOrder() {
+		nwiComma(out, firstChannel);
+		firstChannel = false;
+		out.append(nwiQuote(channel) + ":" + (nwiChannelOn(channel) ? "true" : "false"));
+	}
+	out.append("}");
+	out.append(",\"cap\":" + nwiPlayerCap());
+	out.append(",\"signupMinutes\":" + nwiSignupMinutes());
+	out.append(",\"typoMax\":" + nwiTypoMax());
+	out.append(",\"nearCount\":" + nwiNearCount());
+	out.append(",\"nudgeAfter\":" + nwiNudgeAfterMinutes());
+	out.append(",\"players\":" + nwiPlayerCount());
+	out.append(",\"openSpots\":" + nwiOpenSpots());
+	out.append(",\"closeAt\":" + nwiCloseAt());
+	out.append(",\"now\":" + (now_to_int() / 1000));
+	out.append(",\"warningDue\":" + nwiWarningDue());
+	out.append(",\"shelfRead\":" + nwiShelfReadAt());
+	out.append(",\"sentToday\":" + nwiSentToday());
+	// The page paces its own sending now, so it needs the gap.
+	out.append(",\"sendGap\":" + nwiSendGapSeconds());
+	out.append(",\"sendCap\":" + nwiDailySendCap());
+
+	// THE ROSTER, with each player's pick beside them, which is the thing the
+	// host is actually watching: who is still to choose.
+	//
+	// AND WHAT EACH OF THEM WROTE. There is no keyword for a signup or for a
+	// pick, so the script enters whoever PMs and tries to read whatever they
+	// say -- and the host is the one who decides whether a message was either
+	// of those things. They can only decide it if they can see it, so every
+	// player's own words go out here, the signup in `said` and anything the
+	// matcher could not read in `pick` with `held` set.
+	// WHO WAS TURNED AWAY. nwi_bot.ash writes one of these when the cap is
+	// full, and says nothing to the player because how that is put is the
+	// host's to decide -- which they can only do if they are told it happened.
+	// The row was written and read by nothing at all until now.
+	out.append(",\"turnedAway\":[");
+	boolean firstAway = true;
+	foreach key, value in rows {
+		if (!key.starts_with("turnedaway:")) continue;
+		nwiComma(out, firstAway);
+		firstAway = false;
+		out.append(nwiQuote(value));
+	}
+	out.append("]");
+
+	out.append(",\"roster\":[");
+	boolean first = true;
+	foreach key, who in nwiPlayers(rows) {
+		nwiComma(out, first);
+		first = false;
+		out.append("{\"name\":" + nwiQuote(who.name));
+		out.append(",\"state\":" + nwiQuote(who.state));
+		// What the host calls them, which is what every line says. Empty when
+		// there is none, so the page draws an empty box rather than the name
+		// again -- a box already holding the name reads as a nickname somebody
+		// set, and clearing it would then look like an edit.
+		out.append(",\"nick\":" + nwiQuote(nwiNickname(who.name)));
+		out.append(",\"said\":" + nwiQuote(who.said));
+		if (picks contains key) {
+			nwi_pick pick = picks[key];
+			out.append(",\"held\":" + (pick.item < 1 ? "true" : "false"));
+			out.append(",\"pick\":" + nwiQuote(pick.item < 1
+				? pick.said : nwiItemName(pick.item.to_item())));
+		} else {
+			out.append(",\"held\":false,\"pick\":\"\"");
+		}
+		out.append("}");
+	}
+	out.append("]");
+
+	// The shelf, each prize with whoever is on it, so a host can see at a
+	// glance which ones are going to be fought over.
+	// THE PRIZES NOBODY COULD BE SENT, named on the page rather than only in
+	// the refusal nwiPicksOpen() gives. A host who has to go and take an item
+	// out of their Display Case should learn that while they are still
+	// stocking it, not from a button that will not work.
+	out.append(",\"unmailable\":[");
+	boolean firstBad = true;
+	foreach i, name in nwiUnmailable(rows) {
+		nwiComma(out, firstBad);
+		firstBad = false;
+		out.append(nwiQuote(name));
+	}
+	out.append("]");
+
+	out.append(",\"shelf\":[");
+	first = true;
+	foreach what, prize in shelf {
+		nwiComma(out, first);
+		first = false;
+		string id = what.to_int().to_string();
+		out.append("{\"name\":" + nwiQuote(nwiItemName(what)));
+		out.append(",\"count\":" + prize.count);
+		out.append(",\"who\":" + nwiQuote(got.pickedBy contains id ? got.pickedBy[id] : ""));
+		out.append("}");
+	}
+	out.append("]");
+
+	// THE COLLISIONS, grouped. This is the one thing here that is not
+	// bookkeeping: it is what the host's story is made of, one paragraph per
+	// group who went for the same thing.
+	out.append(",\"contested\":[");
+	first = true;
+	foreach i, id in got.contested {
+		nwiComma(out, first);
+		first = false;
+		out.append("{\"item\":" + nwiQuote(nwiItemName(id.to_int().to_item())));
+		out.append(",\"who\":" + nwiQuote(got.pickedBy[id]) + "}");
+	}
+	out.append("]");
+
+	out.append(",\"winners\":[");
+	first = true;
+	foreach i, who in got.winners {
+		nwiComma(out, first);
+		first = false;
+		item what = got.won[who.to_lower_case()].to_item();
+		out.append("{\"name\":" + nwiQuote(who));
+		out.append(",\"item\":" + nwiQuote(nwiItemName(what)));
+		out.append(",\"sent\":" + nwiQuote(nwiPrizeState(who)) + "}");
+	}
+	out.append("]");
+
+	out.append(",\"missing\":[");
+	first = true;
+	foreach i, name in nwiMissing() {
+		nwiComma(out, first);
+		first = false;
+		out.append(nwiQuote(name));
+	}
+	out.append("]");
+
+	// THE SHORTER LIST, and the one the nudge and the kick actually act on:
+	// whoever has also been quiet for nwiNudgeAfterMinutes(). The page draws
+	// both, because "6 still to pick, 2 quiet for 10 minutes" is the sentence
+	// a host decides on and either number alone is not.
+	out.append(",\"idle\":[");
+	first = true;
+	foreach i, name in nwiIdle() {
+		nwiComma(out, first);
+		first = false;
+		out.append(nwiQuote(name));
+	}
+	out.append("]");
+}
+
+void nwiMoveJson(buffer out, nwi_move move) {
+	out.append(",\"did\":{\"ok\":" + (move.ok ? "true" : "false"));
+	out.append(",\"why\":" + nwiQuote(move.why));
+	out.append(",\"note\":" + nwiQuote(move.note));
+	out.append(",\"said\":[");
+	boolean first = true;
+	foreach i, line in move.said {
+		nwiComma(out, first);
+		first = false;
+		out.append(nwiQuote(line));
+	}
+	// The channel lines the page has to say itself. Separate from `said`
+	// because one list is a record of what happened and the other is work to
+	// do, and drawing them the same would tell a host something went out when
+	// it has not yet.
+	out.append("],\"say\":[");
+	boolean firstSay = true;
+	foreach i, line in move.say {
+		nwiComma(out, firstSay);
+		firstSay = false;
+		out.append(nwiQuote(line));
+	}
+	out.append("]}");
+}
+
+void nwiRefuse(string why) {
+	buffer out;
+	out.append("{\"ok\":false,\"error\":" + nwiQuote(why) + "}");
+	write(out.to_string());
+}
+
+void main() {
+	if (form_field("pwd") != my_hash()) {
+		// Not an attack, usually: the hash changes when the character logs in
+		// again, so this is a console left open across a login. The page says
+		// to reload rather than failing silently.
+		nwiRefuse("This page is out of date -- reload it.");
+		return;
+	}
+
+	string what = form_field("do");
+	boolean moved = false;
+	nwi_move move;
+
+	switch (what) {
+	case "": break;                       // a plain poll
+	case "open":
+		string mins = form_field("arg");
+		move = nwiOpen(mins.is_integer() ? mins.to_int() : nwiSignupMinutes());
+		moved = true;
+		break;
+	case "warn":
+		int due = nwiWarningDue();
+		if (due == 0) {
+			move.why = "no warning is due yet";
+		} else {
+			move = nwiWarn(due);
+		}
+		moved = true;
+		break;
+	case "close": move = nwiClose(); moved = true; break;
+	case "roster": move = nwiRoster(); moved = true; break;
+	case "shelf": move = nwiShelfRead(); moved = true; break;
+	case "picks": move = nwiPicksOpen(); moved = true; break;
+	case "nudge": move = nwiNudge(); moved = true; break;
+	// One name, from the roster row's own button. `arg` rather than a list:
+	// there is no "remove these four", for the same reason there is no "send
+	// them all" -- a loop acting on the wrong list is not a thing an apology
+	// fixes.
+	case "remove": move = nwiRemovePlayer(form_field("arg")); moved = true; break;
+	// The roster row's "in game" tick, both ways. `value` rather than two move
+	// names so the page sends what the box now reads instead of working out
+	// which way it went.
+	case "ingame":
+		move = nwiSetInGame(form_field("arg"), form_field("value") == "true");
+		moved = true;
+		break;
+	// `nickFor` and `nickTo` rather than `name` and `value`: an ASH switch is
+	// ONE scope, `case "set"` below already declares both, and a second
+	// declaration of a name is an error rather than a shadow.
+	case "nick":
+		string nickFor = form_field("arg");
+		string nickTo = form_field("value");
+		nwiSetNickname(nickFor, nickTo);
+		move.ok = true;
+		move.note = nickTo == ""
+			? nickFor + " goes back to their own name"
+			: nickFor + " is \"" + nickTo + "\" from now on";
+		moved = true;
+		break;
+	case "kick": move = nwiKickIdle(); moved = true; break;
+	case "tally": move = nwiTallyUp(); moved = true; break;
+	case "winners": move = nwiWinners(); moved = true; break;
+	case "send": move = nwiSendOne(form_field("arg")); moved = true; break;
+	case "finish": move = nwiFinish(); moved = true; break;
+	// What the console says it managed to say, so the day's tally counts what
+	// happened rather than what was attempted. See nwiCounted().
+	case "sent":
+		string howMany = form_field("arg");
+		int lines = howMany.is_integer() ? howMany.to_int() : 0;
+		nwiCounted(lines);
+		move.ok = true;
+		move.note = lines + (lines == 1 ? " line said" : " lines said");
+		moved = true;
+		break;
+	case "abort":
+		nwiAbandon();
+		move.ok = true;
+		move.note = "game abandoned";
+		moved = true;
+		break;
+	case "set":
+		// The settings the host changes often, from the page rather than the
+		// gCLI. Only these: anything else is `set` in the gCLI, where a
+		// mistake is visible.
+		string name = form_field("arg");
+		string value = form_field("value");
+		if (name == "nwiDryRun" || name == "nwiShelfName" || name == "nwiPlayerCap"
+			|| name == "nwiSayInTalkie" || name == "nwiSayInGames"
+			|| name == "nwiSayInClan" || name == "nwiTalkieFrequency"
+			|| name == "nwiPlayIn" || name == "nwiAutoClose"
+			|| name == "nwiAnnounceEvery" || name == "nwiSignupMinutes"
+			|| name == "nwiNudgeAfterMinutes" || name == "nwiTypoMax"
+			|| name == "nwiNearCount") {
+			set_property(name, value);
+			move.ok = true;
+			move.note = name + " = " + value;
+		} else {
+			move.why = "not a setting this page may change";
+		}
+		moved = true;
+		break;
+	default:
+		nwiRefuse("don't know how to \"" + what + "\"");
+		return;
+	}
+
+	buffer out;
+	out.append("{\"ok\":true,");
+	nwiStateJson(out);
+	if (moved) nwiMoveJson(out, move);
+	out.append("}");
+	write(out.to_string());
+}

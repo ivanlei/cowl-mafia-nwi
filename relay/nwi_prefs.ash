@@ -1,0 +1,444 @@
+// nwi_prefs.ash -- every setting this script has, and the words it says.
+//
+// ALL IN PREFERENCES, ALL PREFIXED `nwi`. KoLmafia keeps user preferences per
+// character in settings/<name>.txt and will hold any name you give it, so
+// nothing here needs a file of its own. The prefix is what makes the whole set
+// findable: `get nwi` in the gCLI lists them.
+//
+// THE DEFAULT LIVES IN THE READER, not in KoLmafia's defaults file. A
+// defaults file is the installation's, not the repository's, so a default
+// written there is one more thing to keep in step with an update -- and a
+// preference that has never been set reads as the empty string, which every
+// reader below already has to handle.
+//
+// AND THE WORDING IS A SETTING TOO. What the host says in channel is their
+// voice, not this script's: "Signups for Nobody Wants It are now OPEN. PM to
+// join." is the host's own sentence, said the same way 58 times in the logs
+// this was built from. Keeping the lines in preferences means they can be
+// reworded without touching a file that `git update` will overwrite.
+
+string nwiPref(string name, string fallback) {
+	string set = get_property(name);
+	return set == "" ? fallback : set;
+}
+
+int nwiPrefInt(string name, int fallback) {
+	string set = get_property(name);
+	if (set == "") return fallback;
+	// A step at a time rather than one chained call: ASH's to_int() on a
+	// non-numeric string answers 0, and 0 is a meaningful value for several of
+	// these (an unlimited player count, a dry run with no gap).
+	return set.is_integer() ? set.to_int() : fallback;
+}
+
+// --- What the game is ------------------------------------------------------
+
+// The Display Case shelf the prizes sit on. Matched case-insensitively against
+// the shelf headings KoL returns, so "NWI" finds a shelf called "nwi" or
+// "NWI prizes".
+string nwiShelfName() {
+	return nwiPref("nwiShelfName", "NWI");
+}
+
+// 0 means unlimited, which is what the host runs: the shelf is stocked to
+// however many turned up rather than the other way round ("I wont know how
+// many prizes to have up until I know how many players there are").
+int nwiPlayerCap() {
+	return nwiPrefInt("nwiPlayerCap", 0);
+}
+
+// How long signups run for, in minutes. The number a host types on every
+// single game, so it is a setting rather than a number in a box -- and it has
+// to agree with the ladder below: a 20-minute window under a 25/20/15/10/5
+// ladder opens with its first two warnings already past.
+int nwiSignupMinutes() {
+	return nwiPrefInt("nwiSignupMinutes", 30);
+}
+
+// --- Where it is said ------------------------------------------------------
+
+// ONE TICK A CHANNEL, which is what replaced a comma-separated nwiChannels.
+// The thing a host wants to change is "stop posting in /games", and under a
+// list that was an edit which could also name a channel KoL does not have,
+// name the same one twice, or carry a typo -- and a typo announced NOWHERE,
+// with nothing anywhere to say that it had. A tick cannot be any of those.
+//
+// THE ORDER LIVES HERE now that the list no longer carries one, and it is
+// load-bearing: nwiHomeChannel() takes the first channel that is on. See its
+// header in nwi_chat.ash.
+//
+// Three, because they are the three the logs announce in. /games is not among
+// the channels a chatbot script can READ (see nwi_bot.ash), which is no
+// reason a line cannot go out TO it.
+string [int] nwiChannelOrder() {
+	string [int] out;
+	out[0] = "talkie";
+	out[1] = "clan";
+	out[2] = "games";
+	return out;
+}
+
+// WHERE THE GAME IS PLAYED, said out loud.
+//
+// This was "the first channel ticked on", which was clever and invisible: the
+// order of three tickboxes silently decided which channel got "PM to join" and
+// which got a signpost, and nothing on the page said so. A host reordering
+// their ticks would have moved their game.
+//
+// An unknown value answers talkie rather than nothing. The page offers three
+// radio buttons so there is no way to type a fourth, and a game with nowhere to
+// be played is not a state worth having -- running silently is nwiDryRun().
+string nwiPlayIn() {
+	string set = nwiPref("nwiPlayIn", "talkie");
+	foreach i, channel in nwiChannelOrder() {
+		if (channel == set) return set;
+	}
+	return "talkie";
+}
+
+// All three on by default, which is what every game in the logs did.
+//
+// An unknown channel answers false rather than true. The only caller walks
+// nwiChannelOrder(), so a name arriving here at all is a mistake, and a
+// mistake that stays quiet beats one that posts.
+boolean nwiChannelOn(string channel) {
+	if (channel == "talkie") return nwiPref("nwiSayInTalkie", "true").to_boolean();
+	if (channel == "games") return nwiPref("nwiSayInGames", "true").to_boolean();
+	if (channel == "clan") return nwiPref("nwiSayInClan", "true").to_boolean();
+	return false;
+}
+
+// The number /games and /clan tell people to tune to. KoL's /talkie is a radio
+// with a frequency, and an announcement that does not say which one is an
+// announcement nobody can act on.
+string nwiTalkieFrequency() {
+	return nwiPref("nwiTalkieFrequency", "42");
+}
+
+// How often to say the game is open, in minutes, while signups run.
+//
+// AN INTERVAL RATHER THAN A LADDER. This was the literal string
+// "25,20,15,10,5", which is a list a host has to keep in step with their signup
+// length by hand: change the window to ten minutes and the first three rungs
+// are already in the past before anybody reads them.
+//
+// The rungs are derived instead -- from signupMinutes - every, down to every --
+// and 30 with a 5 gives back 25, 20, 15, 10, 5 exactly, which is the whole
+// argument for the shape. A 3 minute window with a 1 gives 2 and 1, which is
+// what makes the thing testable in an evening rather than half an hour at a
+// time. See nwiLadderRungs() in nwi_run.ash.
+//
+// 0 turns the ladder off and leaves only the final warning.
+int nwiAnnounceEvery() {
+	return nwiPrefInt("nwiAnnounceEvery", 5);
+}
+
+// Whether the page closes signups itself when their time is up.
+//
+// ON, and the tick is for turning it off. KoLmafia's own guard against a
+// runaway is nwiDryRun(), which is on until a host turns it off, so a fresh
+// install cannot surprise anybody with this.
+//
+// It is only the CLOSE that is optional. The warnings are not: they say the
+// game is still open, which is true whether or not anybody pressed a button,
+// and a warning sent late is worth more than one not sent.
+boolean nwiAutoClose() {
+	return nwiPref("nwiAutoClose", "true").to_boolean();
+}
+
+// --- What the host calls people ---------------------------------------------
+//
+// The host does not read KoL names out. A real roster is forty nicknames of
+// four or five letters, shortened by hand every night, because forty full
+// names do not fit in two messages and nobody recognises themselves in one
+// anyway.
+//
+// ONE PREFERENCE FOR ALL OF THEM, and they outlive the game: a nickname typed
+// tonight is still there next week, which is the whole point of typing it.
+//
+// `name=nick|name=nick`. KoL names are letters, digits, spaces and
+// underscores, so neither separator can appear in one; nwiSetNickname() strips
+// both from the nickname, where a host could type anything.
+//
+// SPLIT ON "\\|", NOT "|". ASH's split_string takes a REGEX, and a bare "|"
+// is alternation matching the empty string -- it would split between every
+// character.
+string [string] nwiNicknameMap() {
+	string [string] out;
+	string stored = nwiPref("nwiNicknames", "");
+	if (stored == "") return out;
+	foreach i, pair in stored.split_string("\\|") {
+		string [int] bits = pair.split_string("=");
+		if (count(bits) < 2) continue;
+		if (bits[0] == "") continue;
+		out[bits[0].to_lower_case()] = bits[1];
+	}
+	return out;
+}
+
+string nwiNickname(string player) {
+	string [string] all = nwiNicknameMap();
+	string key = player.to_lower_case();
+	return all contains key ? all[key] : "";
+}
+
+// What to call somebody in anything said out loud. The KoL name is what the
+// script talks TO -- chat_private() needs the real one -- and this is what it
+// says about them.
+string nwiShown(string player) {
+	string nick = nwiNickname(player);
+	return nick == "" ? player : nick;
+}
+
+string [int] nwiShownAll(string [int] names) {
+	string [int] out;
+	foreach i, name in names out[count(out)] = nwiShown(name);
+	return out;
+}
+
+// An empty nickname forgets one, which is how a host undoes a typo rather than
+// being stuck with it.
+void nwiSetNickname(string player, string nick) {
+	if (player == "") return;
+	string clean = nick.replace_string("|", "").replace_string("=", "");
+	while (clean.starts_with(" ")) clean = clean.substring(1);
+	while (clean.ends_with(" ")) clean = clean.substring(0, clean.length() - 1);
+
+	string [string] all = nwiNicknameMap();
+	string key = player.to_lower_case();
+	// Rebuilt whole rather than appended to: an entry has to be able to change
+	// and to go away, and a list that only grows does neither.
+	string out = "";
+	foreach at, was in all {
+		if (at == key) continue;
+		if (out != "") out = out + "|";
+		out = out + at + "=" + was;
+	}
+	if (clean != "") {
+		if (out != "") out = out + "|";
+		out = out + key + "=" + clean;
+	}
+	set_property("nwiNicknames", out);
+}
+
+// --- How the matching behaves ----------------------------------------------
+
+// The most letters a pick may be wrong by and still be taken, before the
+// scaling by length in nwi_match.ash narrows it further. The lever a host
+// reaches for when matching feels too loose or too tight, and the only one
+// they should need.
+//
+// ZERO TURNS TYPO MATCHING OFF, which is a real setting and not a degenerate
+// one: a host who would rather say "I couldn't find that" than risk handing
+// out the wrong prize sets this to 0 and keeps the four exact rungs above it.
+int nwiTypoMax() {
+	return nwiPrefInt("nwiTypoMax", 4);
+}
+
+// How many shelf items a rejection names: "Did you mean X or Y?". The whole
+// value of matching against a shelf rather than the item database is that a
+// list this short can be asked about, so the number is small on purpose.
+int nwiNearCount() {
+	return nwiPrefInt("nwiNearCount", 2);
+}
+
+// How long a player may go without picking before they count as idle --
+// measured from when the picks opened, or from when they joined if they were
+// backfilled into somebody else's spot.
+//
+// WITHOUT THIS, EVERYBODY IS A STRAGGLER THE MOMENT PICKS OPEN, which makes
+// the nudge and the kick useless in the first minutes of the phase: the list
+// they would name is the whole roster. The host does this by eye, after a
+// while; this is the "a while".
+//
+// 0 means at once, which is the old behaviour and is what a host who prefers
+// to judge it themselves sets it to.
+int nwiNudgeAfterMinutes() {
+	return nwiPrefInt("nwiNudgeAfterMinutes", 10);
+}
+
+// --- How hard it is allowed to push ----------------------------------------
+
+// Print the line instead of sending it. ON by default: the first thing anyone
+// does with a new install is start a game to see what happens, and the cost of
+// finding out in public is other people's evening.
+boolean nwiDryRun() {
+	return nwiPref("nwiDryRun", "true").to_boolean();
+}
+
+// Seconds between anything this script says, PM or channel. KoLmafia does not
+// pace outgoing chat at all -- KoL's own spam protection is the only limit --
+// and a game confirms fifty signups in the few minutes after it opens.
+int nwiSendGapSeconds() {
+	return nwiPrefInt("nwiSendGapSeconds", 2);
+}
+
+// A ceiling on how much it may say in one KoL day. ZERO, which is no ceiling.
+//
+// It was 600, and the reasoning was sound and the behaviour was not: a game is
+// about 150 lines including every confirmation, so a host running a couple of
+// games and testing between them could reach it -- and what reaching it does
+// is REFUSE, quietly, in the middle of a game. A nudge that says nothing, a
+// roster that stops half way, a winner who is never announced. Everything this
+// repository has spent a day removing.
+//
+// The author, 2026-11-28: "this hard limit of 600 messages needs to go. it's
+// problematic. a 2 seconds between chat messages is okay to keep."
+//
+// The pacing in nwiSendGapSeconds() is the guard that was doing the real work
+// anyway: a runaway is a burst, and two seconds a line is not a burst whatever
+// the total. The counter is still kept and still shown on the page, because
+// knowing how much has been said is worth having without a number that stops
+// the game.
+//
+// A host who wants a ceiling sets one: any value above zero is enforced, per
+// KoL day, since KoLmafia zeroes an underscore-prefixed preference at rollover
+// and nowhere else.
+int nwiDailySendCap() {
+	return nwiPrefInt("nwiDailySendCap", 0);
+}
+
+// --- What it says ----------------------------------------------------------
+//
+// <freq> is replaced with nwiTalkieFrequency(), <when> with the warning
+// ("Ten minute"), <names> with a comma-joined list, <shelf> with the shelf's
+// name. A line with no placeholder in it is used as it stands.
+
+string nwiSayOpen() {
+	return nwiPref("nwiSayOpen",
+		"Signups for Nobody Wants It are now OPEN. PM to join.");
+}
+
+string nwiSayOpenElsewhere() {
+	return nwiPref("nwiSayOpenElsewhere",
+		"Signups for Nobody Wants It are now OPEN in /talkie <freq>.");
+}
+
+string nwiSayWarning() {
+	return nwiPref("nwiSayWarning",
+		"<when> warning. Signups for Nobody Wants It are now OPEN. PM to join.");
+}
+
+string nwiSayWarningElsewhere() {
+	return nwiPref("nwiSayWarningElsewhere",
+		"<when> warning. Signups for Nobody Wants It are now OPEN in /talkie <freq>.");
+}
+
+string nwiSayFinal() {
+	return nwiPref("nwiSayFinal",
+		"Final warning. Signups for Nobody Wants It are now OPEN. PM to join. Finalizing prizes.");
+}
+
+string nwiSayClosed() {
+	return nwiPref("nwiSayClosed", "Signups are now CLOSED.");
+}
+
+// The same news for a channel that is not where the game is. It names the game,
+// because "Signups are now CLOSED." in /games is a sentence about nothing --
+// the reader there was never told which signups, only that some were open in
+// /talkie <freq>.
+string nwiSayClosedElsewhere() {
+	return nwiPref("nwiSayClosedElsewhere",
+		"Signups for Nobody Wants It are now CLOSED.");
+}
+
+string nwiSayRoster() {
+	return nwiPref("nwiSayRoster", "<names>");
+}
+
+string nwiSayPicks() {
+	return nwiPref("nwiSayPicks",
+		"If I called your name please make your way to my Display Case and find the shelf marked <shelf>. PM me the name of an item on that shelf, and if nobody else wants it you'll get to keep it!");
+}
+
+string nwiSayNudge() {
+	return nwiPref("nwiSayNudge", "<names>, we need your selections.");
+}
+
+// TWO OF THEM, because one name and several read differently and the host
+// writes both, in their own spelling: "<name> is kicked for innactivity. First
+// PM gets the open spot." and "<name> and <name> are kicked for innactivity.
+// First two PMs not signed up get the open spots!"
+string nwiSayKick() {
+	return nwiPref("nwiSayKick",
+		"<names> is kicked for innactivity. First PM not signed up gets the open spot.");
+}
+
+string nwiSayKickMany() {
+	return nwiPref("nwiSayKickMany",
+		"<names> are kicked for innactivity. First <n> PMs not signed up get the open spots.");
+}
+
+string nwiSayWinners() {
+	return nwiPref("nwiSayWinners", "WANTED POSTERS (winners): <names>");
+}
+
+// --- What it says in a PM --------------------------------------------------
+
+string nwiSayConfirmed() {
+	return nwiPref("nwiSayConfirmed", "Confirmed");
+}
+
+// <item> is how the script read the pick. Said back every time, so a wrong
+// match is caught by the player rather than by the tally.
+string nwiSayPickTaken() {
+	return nwiPref("nwiSayPickTaken", "Got it: <item>");
+}
+
+// <near> is the closest one or two shelf items, or -- when nothing is close --
+// nwiSayPickNoneClose() below, so the sentence never ends on a dangling space.
+string nwiSayPickUnmatched() {
+	return nwiPref("nwiSayPickUnmatched",
+		"I couldn't find that on the shelf. <near>");
+}
+
+// WHEN IT FOUND SEVERAL, which is not the same as finding none and must not
+// read like it. "bean burrito" on a shelf holding three of them was told the
+// script couldn't find it. <items> is the list, <n> how many.
+string nwiSayPickSeveral() {
+	return nwiPref("nwiSayPickSeveral",
+		"There are <n> of those on the shelf: <items>. Which one?");
+}
+
+// WHEN NOTHING IS CLOSE, and the old answer was nothing at all. <command> is
+// whatever nwiShelfCommand() is set to and <n> is how many prizes there are,
+// so the one thing that always helps is a message away.
+string nwiSayPickNoneClose() {
+	return nwiPref("nwiSayPickNoneClose",
+		"Nothing on it is close to that -- send <command> and I'll mail you the list of all <n>.");
+}
+
+// --- Asking what the prizes are -----------------------------------------------
+
+// What a player types to be sent the shelf. A command rather than a keyword,
+// because every other PM in this game is read as a signup or a pick and a
+// question must not be either.
+string nwiShelfCommand() {
+	return nwiPref("nwiShelfCommand", "!shelf");
+}
+
+// <shelf> is the shelf's name, as everywhere else; <items> is the list, with a
+// count only on the ones there is more than one of.
+string nwiSayShelfList() {
+	return nwiPref("nwiSayShelfList",
+		"On the shelf marked <shelf>: <items>");
+}
+
+string nwiSayShelfNotUp() {
+	return nwiPref("nwiSayShelfNotUp",
+		"The prize shelf isn't up yet -- I'll put it out shortly.");
+}
+
+string nwiSayPickHeld() {
+	return nwiPref("nwiSayPickHeld",
+		"Noted -- the prize shelf isn't up yet, I'll check your pick against it when it is.");
+}
+
+// --- Filling a line in ------------------------------------------------------
+
+// LITERAL, not a regex. create_matcher().replace_all() reads $ and \ in the
+// replacement as references, and what goes in here is an item name somebody
+// else chose -- so replace_string, which means what it says.
+string nwiFill(string line, string what, string with) {
+	return line.replace_string("<" + what + ">", with);
+}

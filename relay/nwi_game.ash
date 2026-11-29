@@ -1,0 +1,615 @@
+// nwi_game.ash -- what stage the game is in, who is in it, and what they picked.
+//
+// ONE APPEND-ONLY FILE PER GAME, under data/, named for the moment it started.
+// Every write is one `key<tab>value` line appended; every read is file_to_map,
+// which lets a later line for a key win. That is what makes a changed pick
+// free -- the second one is simply a later line -- and it is also the only
+// shape that is safe to write to while something else may be reading, because
+// map_to_file TRUNCATES its target the moment it opens it. A record that
+// briefly empties itself is a record that can lose a game.
+//
+// The stage lives in a preference rather than in the file, because it is the
+// one thing the chatbot handler reads on every single message and a preference
+// read costs nothing.
+//
+// WHAT A PM MEANS DEPENDS ENTIRELY ON THE STAGE, which is why the stage is a
+// first-class thing here and why nothing advances it on its own:
+//
+//   signups  a PM is somebody joining, whatever it says. Players write
+//            "please sign me up", "sign me up... but im ambien" and "we who
+//            are about to rob the museum salute you!", so there is no keyword
+//            to look for and looking for one would turn players away. What
+//            they wrote is KEPT, because the host is the one who decides
+//            whether a message was a signup at all -- a PM that had nothing
+//            to do with the game reads as a signup here, and the only way the
+//            host can tell is to see it and take the name off.
+//   closed   the roster is being read out and the host is stocking the shelf.
+//   shelf    the shelf has been read. Picks are not open yet.
+//   picks    a PM is a pick -- or, from somebody not signed up, a bid for a
+//            spot left by a kick.
+//   tally    picks are closed and the winners are worked out.
+//   prizes   winners announced, prizes going out one at a time.
+//
+// A pick that arrives before the shelf is up is HELD, not refused: people read
+// "PM me the name of an item" and send one while the host is still stocking,
+// and throwing that away would cost them the game for being quick.
+
+import <nwi_prefs.ash>
+
+// --- Where it is kept -------------------------------------------------------
+
+string NWI_PHASE_PREF = "nwiPhase";
+string NWI_GAME_PREF = "nwiGameId";
+
+// Not a tab and not a newline, since those are the file's own structure, and
+// not a character KoL allows in a player name.
+string NWI_SEP = "|";
+
+string nwiPhase() {
+	string at = get_property(NWI_PHASE_PREF);
+	return at == "" ? "idle" : at;
+}
+
+string nwiGameId() {
+	return get_property(NWI_GAME_PREF);
+}
+
+string nwiGameFile(string id) {
+	return "nwi_game_" + id + ".txt";
+}
+
+string nwiGameFile() {
+	return nwiGameFile(nwiGameId());
+}
+
+// --- Writing ----------------------------------------------------------------
+
+// One line, appended. Everything that changes the game goes through here, so
+// there is one place that knows the file's shape and one place that strips
+// what would break it.
+void nwiWrite(string key, string value) {
+	string id = nwiGameId();
+	if (id == "") return;
+	buffer line;
+	line.append(key.replace_string("\t", " ").replace_string("\n", " "));
+	line.append("\t");
+	line.append(value.replace_string("\t", " ").replace_string("\n", " "));
+	line.append("\n");
+	append_buffer_to_file(line, "data/" + nwiGameFile(id));
+}
+
+// Any game's record, not only the one running. `nwi results` reads games that
+// finished weeks ago; everything that folds a record takes these rows.
+string [string] nwiReadGame(string id) {
+	string [string] rows;
+	if (id == "") return rows;
+	file_to_map(nwiGameFile(id), rows);
+	return rows;
+}
+
+string [string] nwiRead() {
+	return nwiReadGame(nwiGameId());
+}
+
+// --- The index of games ------------------------------------------------------
+//
+// AN INDEX IS THE ONLY WAY TO FIND A PAST GAME. ASH cannot list a directory:
+// the library has file_to_map, file_to_array, file_to_buffer and the two
+// writers, and nothing at all that enumerates. So a game whose id was never
+// written down here is a game no script can ever open again, however complete
+// its own record is.
+//
+// APPENDED, NEVER REWRITTEN, for the reason this file's header gives about the
+// record: map_to_file truncates its target the moment it opens it, so rewriting
+// an index is a way to lose every game at once.
+//
+// It holds ids and nothing else. A summary line would be a second copy of facts
+// that are already in the game's own file, and the two would drift.
+string NWI_INDEX = "nwi_games.txt";
+
+void nwiIndexGame(string id) {
+	if (id == "") return;
+	buffer line;
+	line.append(id);
+	line.append("\n");
+	append_buffer_to_file(line, "data/" + NWI_INDEX);
+}
+
+// Oldest first, which is the order they were played and the order they were
+// written. A repeated id is folded out rather than shown twice: an append-only
+// file that somebody edited, or a game opened twice through some path nobody
+// has thought of yet, should not become two games.
+string [int] nwiGameIds() {
+	string [int] out;
+	boolean [string] seen;
+	foreach i, raw in file_to_array(NWI_INDEX) {
+		string id = raw;
+		while (id.starts_with(" ")) id = id.substring(1);
+		while (id.ends_with(" ")) id = id.substring(0, id.length() - 1);
+		if (id == "") continue;
+		if (seen contains id) continue;
+		seen[id] = true;
+		out[count(out)] = id;
+	}
+	return out;
+}
+
+// --- Players ----------------------------------------------------------------
+//
+// Keyed by the lower-cased name, because that is what arrives on a PM and what
+// a later line has to overwrite; the name as KoL spells it is kept in the
+// value so the roster can be read back the way people wrote it.
+
+// `state` has three values and they are three different things. `kicked` is
+// the inactivity kick, which opens a spot for somebody else to take. `removed`
+// is the host saying this was never a signup -- it opens nothing, and it
+// STICKS: nothing the player sends afterwards puts them back (see nwiJoin).
+//
+// `said` is the message that signed them up, kept because the host is the one
+// interpreting it. There is no keyword, so a PM about anything at all enters
+// somebody into the game, and the host can only undo that if they can see what
+// it was.
+record nwi_player {
+	string name;       // as KoL spells it
+	string state;      // in | kicked | removed
+	int joined;        // epoch seconds
+	string said;       // the private message that put them in
+};
+
+// An item's name as a person reads it.
+//
+// KoLmafia's items.txt STORES HTML ENTITIES, because that is how KoL's own
+// pages carry them: item 9843 is `&quot;Remember the Trees&quot; Shirt` and 45
+// items are like it. So to_string() hands back the encoded form, and without
+// this it reaches the console, the confirmation a player gets for their pick,
+// the winners line and the kmail the shelf is sent in -- all of which are read
+// by people, none of whom type `&quot;`.
+//
+// nwiNormal() decodes too, so matching compares what a player can see rather
+// than what KoL's markup says.
+string nwiItemName(item what) {
+	return what.to_string().entity_decode();
+}
+
+string nwiKey(string player) {
+	return "player:" + player.to_lower_case();
+}
+
+string nwiPickKey(string player) {
+	return "pick:" + player.to_lower_case();
+}
+
+nwi_player nwiPlayerFrom(string value) {
+	nwi_player out;
+	string [int] bits = value.split_string("\\" + NWI_SEP);
+	if (count(bits) > 0) out.name = bits[0];
+	if (count(bits) > 1) out.state = bits[1];
+	if (count(bits) > 2 && bits[2].is_integer()) out.joined = bits[2].to_int();
+	// LAST, so that a record written before this field existed still reads --
+	// and the count guard is what makes that true rather than hopeful.
+	if (count(bits) > 3) out.said = bits[3];
+	return out;
+}
+
+string nwiPlayerTo(nwi_player who) {
+	return who.name + NWI_SEP + who.state + NWI_SEP + who.joined
+		+ NWI_SEP + who.said.replace_string(NWI_SEP, " ");
+}
+
+// Everyone who has ever been in this game, kicked ones included -- a kick is a
+// state rather than a deletion, so the record still says who was there and the
+// console can show it.
+// THE ROWS ARE A PARAMETER so that a game which is not the current one can be
+// folded the same way. `nwi results` reads games that finished weeks ago, and
+// the alternative -- a second reader that works out players and picks and
+// winners for itself -- would be a second copy of the only rule in the game.
+//
+// The no-argument version is what every existing caller uses and means exactly
+// what it did: fold the game that is running.
+nwi_player [string] nwiPlayers(string [string] rows) {
+	nwi_player [string] out;
+	foreach key, value in rows {
+		if (!key.starts_with("player:")) continue;
+		out[key.substring(7)] = nwiPlayerFrom(value);
+	}
+	return out;
+}
+
+nwi_player [string] nwiPlayers() {
+	return nwiPlayers(nwiRead());
+}
+
+boolean nwiIsPlayer(string player) {
+	nwi_player [string] all = nwiPlayers();
+	string key = player.to_lower_case();
+	return (all contains key) && all[key].state == "in";
+}
+
+// Returns false when they did not join, so the caller knows whether to say
+// "Confirmed". Saying it twice to somebody who sent two messages is worse than
+// saying nothing: it reads as a second entry.
+//
+// A REMOVAL STICKS, and this is the line that makes it stick. Signups have no
+// keyword, so every PM is a signup -- which means the host removing a name
+// would last exactly until that person said anything else, and they would be
+// back in the game with nobody told. A host pressing Remove is a decision, not
+// a filter, so it survives whatever arrives afterwards.
+boolean nwiJoin(string player, string said) {
+	nwi_player [string] all = nwiPlayers();
+	string key = player.to_lower_case();
+	if (all contains key) {
+		if (all[key].state == "in") return false;
+		if (all[key].state == "removed") return false;
+		// AND A KICKED PLAYER CANNOT LET THEMSELVES BACK IN. The line that
+		// goes out when somebody is kicked says "First PM NOT SIGNED UP gets
+		// the open spot", so the one player the spot is not for is the one who
+		// lost it.
+		//
+		// It also used to corrupt the count for the rest of the night. A
+		// rejoin moved nwiOpenSpots() twice -- the kicked tally fell by one as
+		// their state changed, and nwiBotLateJoin() then added one to
+		// spots:filled -- and `filled` never comes back down, so every later
+		// kick announced a spot no PM could take. Silently.
+		//
+		// The host can still put them back: nwiSetInGame() goes through
+		// nwiRestore(), which is a decision rather than a message.
+		if (all[key].state == "kicked") return false;
+	}
+	nwi_player who;
+	who.name = player;
+	who.state = "in";
+	who.joined = now_to_int() / 1000;
+	who.said = said;
+	nwiWrite(nwiKey(player), nwiPlayerTo(who));
+	return true;
+}
+
+void nwiKick(string player) {
+	nwi_player [string] all = nwiPlayers();
+	string key = player.to_lower_case();
+	if (!(all contains key)) return;
+	nwi_player who = all[key];
+	who.state = "kicked";
+	nwiWrite(nwiKey(player), nwiPlayerTo(who));
+	// Their pick goes with them. A kicked player's choice must not keep an
+	// item out of somebody else's hands -- the whole reason for the kick is
+	// that they never sent one, but a late arrival could have.
+	nwiWrite(nwiPickKey(player), "");
+}
+
+// Putting somebody back, which is the other half of a tick rather than a
+// button.
+//
+// A REMOVAL USED TO BE FINAL, and the comment on nwiJoin() still says why
+// nothing a player SENDS can undo one: a removal that lasted until that person
+// said anything else would be a filter rather than a decision. That is
+// unchanged. This is the host changing their own mind, which is a different
+// thing entirely and the only way back in.
+//
+// Their pick does not come back with them. nwiRemove() withdrew it so that a
+// name out of the game could not hold an item out of somebody's hands, and
+// there is no honest way to know they still want it -- if they do, they can
+// send it again.
+void nwiRestore(string player) {
+	nwi_player [string] all = nwiPlayers();
+	string key = player.to_lower_case();
+	if (!(all contains key)) return;
+	nwi_player who = all[key];
+	who.state = "in";
+	nwiWrite(nwiKey(player), nwiPlayerTo(who));
+}
+
+// The host saying this was never a signup. NOT A KICK, and the difference is
+// what each one does next: a kick opens the spot it leaves, because the player
+// was in the game and stopped answering, and the line that goes out invites
+// somebody to take it. A removal opens nothing -- nwiOpenSpots() counts only
+// the kicked -- because there was no player, only a message the script read as
+// one. Nothing is said anywhere: how a mistaken entry is explained, if it is
+// explained at all, is the host's to put.
+void nwiRemove(string player) {
+	nwi_player [string] all = nwiPlayers();
+	string key = player.to_lower_case();
+	if (!(all contains key)) return;
+	nwi_player who = all[key];
+	who.state = "removed";
+	nwiWrite(nwiKey(player), nwiPlayerTo(who));
+	// Same reason a kick withdraws one: a name that is not in the game must
+	// not be holding an item out of somebody else's hands.
+	nwiWrite(nwiPickKey(player), "");
+}
+
+int nwiPlayerCount() {
+	int n = 0;
+	foreach key, who in nwiPlayers() if (who.state == "in") n = n + 1;
+	return n;
+}
+
+// How many spots a kick has left open, which is what decides whether a PM from
+// somebody not signed up is a late entry or just chatter. The host's wording:
+// "First 2 PMs not signed up get the open spots."
+int nwiOpenSpots() {
+	int kicked = 0;
+	int joinedSince = 0;
+	foreach key, value in nwiRead() {
+		if (key == "spots:filled" && value.is_integer()) joinedSince = value.to_int();
+	}
+	foreach key, who in nwiPlayers() if (who.state == "kicked") kicked = kicked + 1;
+	int open = kicked - joinedSince;
+	return open < 0 ? 0 : open;
+}
+
+void nwiFillSpot() {
+	int filled = 0;
+	foreach key, value in nwiRead() {
+		if (key == "spots:filled" && value.is_integer()) filled = value.to_int();
+	}
+	nwiWrite("spots:filled", (filled + 1).to_string());
+}
+
+// --- Picks ------------------------------------------------------------------
+//
+// `item` is 0 while a pick is unread, and the record is kept anyway: there is
+// no keyword for a pick, so anything a player types in the window is tried as
+// one, and what the matcher could not read is exactly where the host's own
+// reading is wanted. Those words appear nowhere else.
+//
+// `state` IS ABOUT WHAT THE PLAYER IS OWED, and there are only two answers:
+//
+//   held   they sent it while the shelf was still being stocked and were told
+//          "I'll check your pick against it when it is". That is a promise,
+//          and nwiRematch is where it is kept.
+//   ""     nothing is owed. Either the pick matched, or the shelf has already
+//          rejected it once, or nobody was ever told anything about it -- a
+//          second message during signups, when nobody has been asked to
+//          choose yet. The host re-reads the shelf every time they add a
+//          prize, so anything not `held` must not be answered again.
+//
+// `said` is always what they actually wrote, so an unread pick can be matched
+// later and a wrong match can be explained.
+
+record nwi_pick {
+	int item;
+	string said;
+	int at;
+	string state;      // held = owed an answer | "" = owed nothing
+};
+
+nwi_pick nwiPickFrom(string value) {
+	nwi_pick out;
+	string [int] bits = value.split_string("\\" + NWI_SEP);
+	if (count(bits) > 0 && bits[0].is_integer()) out.item = bits[0].to_int();
+	if (count(bits) > 1) out.said = bits[1];
+	if (count(bits) > 2 && bits[2].is_integer()) out.at = bits[2].to_int();
+	if (count(bits) > 3) out.state = bits[3];
+	return out;
+}
+
+string nwiPickTo(nwi_pick pick) {
+	return pick.item + NWI_SEP + pick.said + NWI_SEP + pick.at
+		+ NWI_SEP + pick.state;
+}
+
+nwi_pick [string] nwiPicks(string [string] rows) {
+	nwi_pick [string] out;
+	foreach key, value in rows {
+		if (!key.starts_with("pick:")) continue;
+		// An empty value is a pick withdrawn -- see nwiKick.
+		if (value == "") continue;
+		out[key.substring(5)] = nwiPickFrom(value);
+	}
+	return out;
+}
+
+nwi_pick [string] nwiPicks() {
+	return nwiPicks(nwiRead());
+}
+
+// A HELD PICK IS STORED AS ZERO, not as $item[none]. ASH's $item[none] is
+// item -1, so handing it straight to to_int() writes -1 into the record and
+// every "is this held?" test written as `== 0` quietly answers no. The whole
+// held-pick path failed that way the first time it was run end to end: a pick
+// sent before the shelf was up was recorded as a pick for nothing at all, the
+// player was never chased for a selection, and the rematch skipped them.
+void nwiSetPick(string player, item what, string said, string state) {
+	nwi_pick pick;
+	pick.item = what == $item[none] ? 0 : what.to_int();
+	pick.said = said.replace_string(NWI_SEP, " ");
+	pick.at = now_to_int() / 1000;
+	pick.state = state;
+	nwiWrite(nwiPickKey(player), nwiPickTo(pick));
+}
+
+// Whether they already have a pick the shelf could read.
+//
+// A MESSAGE THE MATCHER CANNOT READ MUST NOT OVERWRITE ONE IT COULD. Picks and
+// chatter arrive in the same window from the same people -- "oh my plox. you
+// said turkey! rule breaker!" came in from somebody who had already chosen --
+// and recording that over their choice would take a prize off them for
+// talking. So an unreadable message is kept only when there is nothing of
+// theirs to lose.
+boolean nwiHasPick(string player) {
+	nwi_pick [string] picks = nwiPicks();
+	string key = player.to_lower_case();
+	return (picks contains key) && picks[key].item > 0;
+}
+
+// --- The tally --------------------------------------------------------------
+//
+// THE WHOLE GAME, in one rule: an item exactly one person picked goes to that
+// person, an item two or more picked goes to nobody. Both halves are wanted --
+// the winners to send prizes to, and the collisions because that is what the
+// host's story is made of, one paragraph per group who went for the same thing.
+//
+// Only players still in count. A kicked player's pick was withdrawn when they
+// were kicked, but reading the state here as well means a record edited by
+// hand cannot hand a prize to somebody who is not playing.
+
+record nwi_tally {
+	string [int] winners;         // player names, as KoL spells them
+	int [string] won;             // player (lower) -> item id
+	// Item ids as strings. The order is whatever iterating a string-keyed map
+	// gives -- lexicographic by id, so "10215" comes before "3398" -- which is
+	// neither shelf order nor numeric. Nothing reads it in order today.
+	string [int] contested;
+	string [string] pickedBy;     // item id -> comma-joined names
+	int picked;                   // how many players have picked at all
+};
+
+nwi_tally nwiTally(string [string] rows) {
+	nwi_tally out;
+	nwi_player [string] all = nwiPlayers(rows);
+	nwi_pick [string] picks = nwiPicks(rows);
+
+	// item id -> the players on it
+	string [string] pickers;
+	int [string] howMany;
+	foreach key, pick in picks {
+		if (!(all contains key) || all[key].state != "in") continue;
+		if (pick.item < 1) continue;            // held, not matched yet
+		out.picked = out.picked + 1;
+		string id = pick.item.to_string();
+		if (pickers contains id) {
+			pickers[id] = pickers[id] + ", " + all[key].name;
+			howMany[id] = howMany[id] + 1;
+		} else {
+			pickers[id] = all[key].name;
+			howMany[id] = 1;
+		}
+	}
+
+	int w = 0;
+	int c = 0;
+	foreach id, who in pickers {
+		out.pickedBy[id] = who;
+		if (howMany[id] == 1) {
+			out.winners[w] = who;
+			out.won[who.to_lower_case()] = id.to_int();
+			w = w + 1;
+		} else {
+			out.contested[c] = id;
+			c = c + 1;
+		}
+	}
+	return out;
+}
+
+// BELOW the version it calls, not above it. ASH resolves a call against what
+// it has already read, so a delegating overload written first is a compile
+// error -- and .github/check.py would not say so, since it resolves names and
+// not the order they appear in.
+nwi_tally nwiTally() {
+	return nwiTally(nwiRead());
+}
+
+// Who has not picked yet, which is what the nudge and then the kick are built
+// from.
+//
+// A HELD PICK IS NOT A PICK. One sent before the shelf was up carries no item
+// until nwiRematch() finds it one, and if it never does -- because what they
+// sent matched nothing -- then they still owe the host a selection. Counting
+// it would hide them from the nudge and then kick somebody else in their
+// place.
+// When the picks opened, as a unix second, or 0 before they have. Written by
+// nwiPicksOpen() -- see nwiIdle() below for the one thing it is for.
+int nwiPicksAt() {
+	foreach key, value in nwiRead() {
+		if (key == "picksAt" && value.is_integer()) return value.to_int();
+	}
+	return 0;
+}
+
+string [int] nwiMissing() {
+	string [int] out;
+	nwi_pick [string] picks = nwiPicks();
+	int n = 0;
+	foreach key, who in nwiPlayers() {
+		if (who.state != "in") continue;
+		if ((picks contains key) && picks[key].item > 0) continue;
+		out[n] = who.name;
+		n = n + 1;
+	}
+	return out;
+}
+
+// The stragglers worth chasing: everybody who has not picked AND has been
+// quiet for nwiNudgeAfterMinutes().
+//
+// THIS IS NOT nwiMissing(), and the difference is the whole point. The moment
+// picks open, every player is missing -- so a nudge built on that list names
+// the entire roster to itself, and a kick built on it would end the game. The
+// clock starts when the picks opened, or when the player JOINED if they were
+// backfilled into somebody else's spot, since a player who arrived two minutes
+// ago has not been quiet for ten.
+string [int] nwiIdle() {
+	int wait = nwiNudgeAfterMinutes() * 60;
+	int opened = nwiPicksAt();
+	int at = now_to_int() / 1000;
+	string [int] out;
+	nwi_pick [string] picks = nwiPicks();
+	int n = 0;
+	foreach key, who in nwiPlayers() {
+		if (who.state != "in") continue;
+		if ((picks contains key) && picks[key].item > 0) continue;
+		int since = who.joined > opened ? who.joined : opened;
+		if (wait > 0 && at - since < wait) continue;
+		out[n] = who.name;
+		n = n + 1;
+	}
+	return out;
+}
+
+// --- Moving from one stage to the next --------------------------------------
+//
+// NOTHING HERE HAPPENS ON A CLOCK. Every one of these is called by a button on
+// the console or a word in the gCLI, because the host is the one who knows
+// whether the shelf is stocked, whether the stragglers have had long enough,
+// and whether the story is written. The ladder of warnings is the only thing
+// that runs on its own, and it stays inside the signups stage.
+//
+// The order is fixed and each step checks the one before it, so a console left
+// open on a stale page cannot push a game backwards or skip the shelf.
+
+string [int] NWI_STAGES = { "idle", "signups", "closed", "shelf", "picks", "tally", "prizes", "done" };
+
+int nwiStageIndex(string stage) {
+	foreach i, name in NWI_STAGES if (name == stage) return i;
+	return -1;
+}
+
+boolean nwiCanAdvance(string to) {
+	// Not `from`: ASH reserves it for `for i from 0 to n`, and the error it
+	// gives is four lines further down than the word it objects to.
+	int at = nwiStageIndex(nwiPhase());
+	int want = nwiStageIndex(to);
+	if (at < 0 || want < 0) return false;
+	// Forward one step only, or back to idle, which is what abandoning a game
+	// is. Anything else is a page that has been sitting open.
+	return want == at + 1 || to == "idle";
+}
+
+boolean nwiAdvance(string to) {
+	if (!nwiCanAdvance(to)) return false;
+	nwiWrite("phase", to);
+	set_property(NWI_PHASE_PREF, to);
+	return true;
+}
+
+// Starting a game is the one transition that makes the file it writes into.
+string nwiStart() {
+	string id = now_to_string("yyyyMMddHHmmss");
+	set_property(NWI_GAME_PREF, id);
+	set_property(NWI_PHASE_PREF, "signups");
+	// Indexed as it opens rather than as it finishes, so a game that is
+	// abandoned is still findable. It had choices in it, and "what happened
+	// the night it went wrong" is a question worth being able to ask.
+	nwiIndexGame(id);
+	nwiWrite("phase", "signups");
+	nwiWrite("opened", id);
+	nwiWrite("cap", nwiPlayerCap().to_string());
+	return id;
+}
+
+void nwiAbandon() {
+	nwiWrite("phase", "idle");
+	set_property(NWI_PHASE_PREF, "idle");
+}

@@ -1,0 +1,609 @@
+// tests/nwi_game.test.ash -- a whole game, played against itself.
+//
+// Run from inside KoLmafia:  call tests/nwi_game.test.ash
+//
+// It forces dry run on for its duration and puts it back afterwards, so
+// nothing is said anywhere. It does write a real game file under data/ and
+// does move the nwiPhase preference, which is the point: this is the stage
+// machine and the record, exercised the way a game exercises them.
+//
+// WHAT IT IS FOR, in three parts.
+//
+// THE STAGE MACHINE. The same private message is somebody joining, a pick, or
+// chatter, and which one it is depends entirely on the stage. Get that wrong
+// and the failure is not an error: it is a player entered into a game they
+// were talking about, or a pick read as a signup and silently dropped. So
+// every stage is driven through here in order, with a message arriving in each
+// one.
+//
+// THE RULE. Exactly one person on an item wins it; two or more and nobody
+// does. That is the whole game, it is four lines of code, and it is the four
+// lines that decide who gets a prize.
+//
+// AND WHAT A KICK TAKES WITH IT. A kicked player's pick is withdrawn, because
+// otherwise somebody who never sent a selection goes on holding an item out of
+// a late arrival's reach -- and the late arrival is in the game precisely
+// because the first one was kicked.
+//
+// AND WHAT HAVING NO KEYWORD COSTS. Every PM while signups are open enters
+// somebody, so a PM about a mall price enters them too; and every PM from a
+// player in the pick window is tried as a pick, so chatter is tried as one.
+// Neither is a thing a keyword would fix -- the host reads "we who are about
+// to rob the museum salute you!" as a signup and no test would -- so what is
+// checked here is the two things that make it safe: nothing a player wrote is
+// thrown away, and the host can take a name off for good.
+
+import <nwi_run.ash>
+
+int failures = 0;
+
+void check(string what, string got, string want) {
+	if (got == want) print("ok   " + what + ": " + got);
+	else {
+		print("FAIL " + what + ": got " + got + ", wanted " + want, "red");
+		failures = failures + 1;
+	}
+}
+
+// A shelf, written straight into the game's record rather than fetched. The
+// fetch has its own test against a captured page; what is wanted here is a
+// shelf to pick from without a page in the way.
+void plantShelf() {
+	int gen = nwiShelfGeneration() + 1;
+	buffer lines;
+	foreach what in $items[
+		earthenware muffin tin,
+		Hodgman's blanket,
+		cocoa of youth,
+		peace turkey outline,
+		Tales from the Fireside
+	] lines.append("shelf:" + gen + ":" + what.to_int() + "\t1\n");
+	lines.append("shelf:at\t" + (now_to_int() / 1000) + "\n");
+	lines.append("shelf:gen\t" + gen + "\n");
+	append_buffer_to_file(lines, "data/" + nwiGameFile());
+}
+
+// What they PM'd to join, which is the whole of the host's evidence that a
+// name belongs in the game.
+string said(string player) {
+	nwi_player [string] all = nwiPlayers();
+	string key = player.to_lower_case();
+	if (!(all contains key)) return "(not in)";
+	return all[key].said;
+}
+
+string picked(string player) {
+	nwi_pick [string] picks = nwiPicks();
+	string key = player.to_lower_case();
+	if (!(picks contains key)) return "(nothing)";
+	if (picks[key].item < 1) return "(held)";
+	return picks[key].item.to_item().to_string();
+}
+
+void main() {
+	// IT WILL NOT RUN OVER A LIVE GAME. This opens a game, drives it to the
+	// end, and moves nwiPhase as it goes -- and it puts the phase back only if
+	// it reaches its own last line. A failing check does not stop it, but an
+	// abort does, and on 2026-11-28 a run against a live install left a host's
+	// open signups reading `idle` in front of their players.
+	//
+	// The record was never in danger: a game is one file named for the second
+	// it started and this writes its own. It is the two preferences saying
+	// WHICH game is live that cannot be shared with a real one.
+	string live = nwiPhase();
+	if (live != "idle" && live != "done") {
+		print("nwi_game: a game is live (" + live + ") -- not running over it.", "red");
+		print("Finish or abandon it first; this test moves nwiPhase.", "red");
+		return;
+	}
+
+	string wasDry = get_property("nwiDryRun");
+	string wasPhase = get_property("nwiPhase");
+	string wasGame = get_property("nwiGameId");
+
+	// AND THE SETTINGS IT LEANS ON ARE PINNED, not inherited. Every one of
+	// these is something a host changes from the page, so a test that reads
+	// them passes or fails on what the host last did rather than on the code.
+	// Measured: a player cap of 2 made "five joined" report 2, and two
+	// channels ticked off made "the announcement goes to every channel"
+	// report 1. Neither was a fault in anything being tested.
+	string wasCap = get_property("nwiPlayerCap");
+	string wasTalkie = get_property("nwiSayInTalkie");
+	string wasGames = get_property("nwiSayInGames");
+	string wasClan = get_property("nwiSayInClan");
+	string wasPlayIn = get_property("nwiPlayIn");
+	string wasMinutes = get_property("nwiSignupMinutes");
+	string wasEvery = get_property("nwiAnnounceEvery");
+	// Nicknames outlive a game, so a real one on this character would change
+	// what the roster line says and fail checks about it.
+	string wasNicks = get_property("nwiNicknames");
+	set_property("nwiNicknames", "");
+	set_property("nwiPlayerCap", "0");
+	set_property("nwiSayInTalkie", "true");
+	set_property("nwiSayInGames", "true");
+	set_property("nwiSayInClan", "true");
+	set_property("nwiPlayIn", "talkie");
+
+	set_property("nwiDryRun", "true");
+	set_property("nwiPhase", "idle");
+	set_property("nwiGameId", "");
+
+	// --- The ladder is worked out, not listed ---------------------------------
+	//
+	// It used to be the literal string "25,20,15,10,5", which a host had to
+	// keep in step with their signup window by hand -- shorten the window and
+	// the first rungs are already in the past before anybody reads them.
+	//
+	// THE FIRST LINE BELOW IS THE WHOLE ARGUMENT: thirty minutes every five
+	// gives back exactly the list it replaced, so nothing anyone already knew
+	// has changed. The second is why it was worth doing -- three minutes every
+	// one makes the ladder something you can watch run in an evening.
+	//
+	// No game is open yet, so nwiWindowMinutes() falls back to the preference,
+	// which is what these set.
+
+	string rungsFor(int window, int every) {
+		set_property("nwiSignupMinutes", window.to_string());
+		set_property("nwiAnnounceEvery", every.to_string());
+		string out = "";
+		foreach i, at in nwiLadderRungs() {
+			if (out != "") out = out + ",";
+			out = out + at;
+		}
+		return out;
+	}
+
+	check("thirty every five is the list it replaced", rungsFor(30, 5), "25,20,15,10,5");
+	check("three every one, which is what makes it testable", rungsFor(3, 1), "2,1");
+	check("an interval as long as the window has no rungs", rungsFor(5, 5), "");
+	check("nor one longer than the window", rungsFor(5, 10), "");
+	check("and zero leaves only the final warning", rungsFor(30, 0), "");
+
+	// Back to the shape the rest of this file assumes.
+	set_property("nwiSignupMinutes", "30");
+	set_property("nwiAnnounceEvery", "5");
+
+	// --- Opening ---------------------------------------------------------------
+
+	nwi_move open = nwiOpen(30);
+	check("a game opens", open.ok, true);
+	check("and the stage says so", nwiPhase(), "signups");
+
+	// THE INDEX IS THE ONLY WAY BACK TO A PAST GAME. ASH cannot list a
+	// directory, so a game whose id was never written there can never be found
+	// again however complete its own record is -- which makes this one append
+	// the thing every later reading depends on.
+	boolean indexed = false;
+	foreach i, at in nwiGameIds() if (at == nwiGameId()) indexed = true;
+	check("and it is in the index", indexed, true);
+	// FOUR LINES: the radio, then three channels.
+	//
+	// KoL's /talkie is a walkie-talkie with a frequency and `/kenneth <n>` is
+	// how it is tuned. A line said while tuned somewhere else goes to whoever
+	// is on THAT frequency, which is not the game -- and typing "/talkie 42"
+	// instead gets "Unknown command: /talkie /talkie 42", which is what the
+	// real chat log shows somebody doing by hand on 2026-11-28.
+	//
+	// FIRST, and that is the whole point of it: it is the line before the
+	// first thing said in the channel.
+	check("the radio is tuned", open.said[0].contains_text("/kenneth"), true);
+	check("to the frequency the signposts quote",
+		open.said[0].contains_text(nwiTalkieFrequency()), true);
+	check("the announcement goes to every channel", count(open.said), 4);
+	check("the home channel gets the PM-to-join wording",
+		open.said[1].contains_text("PM to join"), true);
+	check("and the others point at it",
+		open.said[2].contains_text("/talkie"), true);
+
+	check("opening twice is refused", nwiOpen(30).ok, false);
+
+	// --- Signing up --------------------------------------------------------------
+	//
+	// Every one of these is a real line somebody sent the host to join a game.
+	// There is no keyword among them, which is the point.
+
+	nwiChat("nwiPlayerBasket", "please sign me up", "");
+	nwiChat("nwiPlayerTrowel", "sign me up... but im ambien", "");
+	nwiChat("NWIplAyerGrommet", "we who are about to rob the museum salute you!", "");
+	nwiChat("nwiPlayerCrate", "sign me up please. and consider removing bat wings", "");
+	nwiChat("nwiPlayerLadle", "o/", "");
+	check("five joined", nwiPlayerCount(), 5);
+
+	// WHAT THEY WROTE IS KEPT, and it is the only thing that makes the removal
+	// below possible: nothing here can tell a signup from a PM about something
+	// else, so the host tells them apart by reading them.
+	check("the signup message is kept", said("NWIplAyerGrommet"),
+		"we who are about to rob the museum salute you!");
+
+	// Twice from the same person is one entry.
+	nwiChat("nwiPlayerBasket", "sorry, did that work?", "");
+	check("and a second message is not a second entry", nwiPlayerCount(), 5);
+	// It is not thrown away either. A player who can pick has whatever they say
+	// read as a choice, in this window too, so it is kept against a shelf that
+	// is not up yet rather than lost -- see what the shelf makes of it below.
+	// Nothing is said back about it: nobody has been asked to choose yet.
+	check("their second message is kept as a choice", picked("nwiPlayerBasket"), "(held)");
+
+	// --- A PM THAT WAS NEVER A SIGNUP -------------------------------------------
+	//
+	// The cost of having no keyword, and the host's undo for it.
+
+	nwiChat("nwiPlayerSatchel", "hey, do you have a spare mosquito?", "");
+	check("a PM about anything at all enters them", nwiPlayerCount(), 6);
+	check("with their own words to show for it", said("nwiPlayerSatchel"),
+		"hey, do you have a spare mosquito?");
+
+	nwi_move off = nwiRemovePlayer("nwiplayersatchel");
+	check("the host takes the name off", off.ok, true);
+	check("and the count drops", nwiPlayerCount(), 5);
+	// NOTHING IS SAID ANYWHERE. A kick is announced; a removal is between the
+	// host and one person, and how it is put is theirs.
+	// BOTH LISTS. `said` alone could not fail -- nwiRemovePlayer() never calls
+	// nwiMoveSaid(), so it is structurally empty -- and `say` is the one that
+	// would catch somebody giving a removal a channel line, which is the thing
+	// this is really asserting must never happen.
+	check("nothing is said to them", count(off.said), 0);
+	check("and nothing about them in channel", count(off.say), 0);
+	check("and they are named as KoL spells it",
+		off.note.contains_text("nwiPlayerSatchel"), true);
+
+	// AND IT STICKS. Every PM is a signup, so a removal that did not survive
+	// the next thing they said would last right up until they said anything at
+	// all -- and they would be back in the game with nobody told.
+	nwiChat("nwiPlayerSatchel", "sorry! sign me up then", "");
+	check("and nothing they send puts them back", nwiPlayerCount(), 5);
+	check("removing them twice is refused", nwiRemovePlayer("nwiPlayerSatchel").ok, false);
+	// A removal is NOT a kick: there was never a player, so there is no spot
+	// for anybody to take.
+	check("and it opens no spot", nwiOpenSpots(), 0);
+
+	// --- And the host can change their mind ------------------------------------
+	//
+	// The roster row is a tick now, not a Remove button, and the direction it
+	// never had is the one tested here. Removal is still final for the PLAYER
+	// -- the check above proves nothing they send puts them back -- and that is
+	// the point: it is a decision rather than a filter, and only the person who
+	// made it can unmake it.
+	//
+	// nwiPlayerSatchel is already off, so ticking them on and off again leaves the game
+	// exactly as the rest of this file expects to find it.
+
+	check("the tick puts them back", nwiSetInGame("nwiPlayerSatchel", true).ok, true);
+	check("and the count returns", nwiPlayerCount(), 6);
+	check("ticking an already-in player is refused",
+		nwiSetInGame("nwiPlayerSatchel", true).ok, false);
+
+	check("and the tick takes them off again", nwiSetInGame("nwiplayersatchel", false).ok, true);
+	check("the count drops", nwiPlayerCount(), 5);
+	check("somebody who was never here is refused",
+		nwiSetInGame("nwiPlayerPliers", true).ok, false);
+
+	// --- A nickname is what every line will say --------------------------------
+	//
+	// the host reads nicknames out, never KoL names. The script talks TO the real
+	// name -- chat_private() needs it -- and says the nickname.
+
+	nwiSetNickname("nwiPlayerTrowel", "Trowel");
+	check("the nickname is kept", nwiNickname("nwiplayertrowel"), "Trowel");
+	check("and it is what they are called", nwiShown("nwiPlayerTrowel"), "Trowel");
+	check("somebody without one keeps their own name",
+		nwiShown("nwiPlayerBasket"), "nwiPlayerBasket");
+
+	nwiSetNickname("nwiPlayerTrowel", "");
+	check("an empty one forgets it", nwiShown("nwiPlayerTrowel"), "nwiPlayerTrowel");
+
+	// A CHANNEL MESSAGE IS NOT A SIGNUP. KoLmafia hands a chatbot script
+	// /talkie and /clan as well as private messages, and the game is announced
+	// in those -- so reading them would enter the host in their own game.
+	nwiChat("nwiPlayerTrellis", "whoo nwi!", "/talkie");
+	check("talking in the channel does not enter you", nwiPlayerCount(), 5);
+
+	// --- Closing, and reading the roster back ---------------------------------------
+
+	check("signups close", nwiClose().ok, true);
+	check("the stage moves on", nwiPhase(), "closed");
+	nwi_move roster = nwiRoster();
+	check("the roster goes out", roster.ok, true);
+	check("with everybody on it", roster.said[0].contains_text("nwiPlayerTrowel"), true);
+	check("and not the name that was taken off",
+		roster.said[0].contains_text("nwiPlayerSatchel"), false);
+
+	// THE LINE SAYS THE NICKNAME. Everything above proves the store works;
+	// this is the only check that proves it reaches chat, which is the whole
+	// feature. The roster can be read again from `closed`, so the same move
+	// answers twice with different words.
+	// "Spile", not "Trowel": a nickname that is a SUBSTRING of the KoL name
+	// would pass the first check below whether or not the feature worked,
+	// since the line would contain it either way.
+	nwiSetNickname("nwiPlayerTrowel", "Spile");
+	nwi_move again = nwiRoster();
+	check("the roster goes out again", again.ok, true);
+	check("saying what the host calls them",
+		again.said[0].contains_text("Spile"), true);
+	check("and not their KoL name",
+		again.said[0].contains_text("nwiPlayerTrowel"), false);
+	set_property("nwiNicknames", "");
+
+	// A message now, before the shelf is up. HELD, not refused: people answer
+	// "PM me the name of an item" while the host is still stocking the case.
+	nwiChat("nwiPlayerLadle", "cocoa of youth", "");
+	check("a pick before the shelf is held", picked("nwiPlayerLadle"), "(held)");
+	check("and they are still owed a selection",
+		count(nwiMissing()), 5);
+
+	// --- The shelf ---------------------------------------------------------------
+
+	// The real move reads the Display Case; here the shelf is planted and the
+	// stage moved by hand, since the fetch has its own test.
+	check("the stage advances to the shelf", nwiAdvance("shelf"), true);
+	plantShelf();
+	check("the shelf is there", count(nwiShelf()), 5);
+
+	// --- "!shelf", the list a player can ask for ------------------------------
+
+	check("the shelf reads as a list",
+		nwiShelfList().contains_text("earthenware muffin tin"), true);
+	// A COUNT ONLY WHERE THERE IS MORE THAN ONE. "(1)" after forty names is
+	// forty pieces of noise and the name is the thing being scanned for.
+	check("with no (1) after a single prize",
+		nwiShelfList().contains_text("(1)"), false);
+
+	nwiWrite("shelf:" + nwiShelfGeneration() + ":" + $item[cocoa of youth].to_int(), "3");
+	check("and a count where there is more than one",
+		nwiShelfList().contains_text("cocoa of youth (3)"), true);
+	nwiWrite("shelf:" + nwiShelfGeneration() + ":" + $item[cocoa of youth].to_int(), "1");
+	check("the shelf is still five prizes", count(nwiShelf()), 5);
+
+	nwi_rematch caught = nwiRematch();
+	check("the held pick is read now", caught.matched, 1);
+	check("and lands where it should", picked("nwiPlayerLadle"), "cocoa of youth");
+	// nwiPlayerBasket's "sorry, did that work?" was kept too, and the shelf cannot make
+	// anything of it. It stays -- the host can read it, and those words appear
+	// nowhere else -- but it is still not a pick, and she is told nothing,
+	// because she was never told anything about it in the first place.
+	check("what the shelf cannot read stays unread", caught.stillHeld, 1);
+	check("and is still not a pick", picked("nwiPlayerBasket"), "(held)");
+	check("so they are still owed a selection", count(nwiMissing()), 4);
+
+	// --- Picking -------------------------------------------------------------------
+
+	// --- A prize nobody could be sent stops the picks -------------------------
+	//
+	// turtle pheromones is displayable and neither tradeable nor giftable, so
+	// KoL will not attach it to a kmail: it sends the message empty and
+	// KoLmafia reports success. A player choosing it would win nothing and be
+	// told they had won.
+	//
+	// This was briefly solved by dropping such items from the shelf, which was
+	// worse -- a host really had one out as a prize, and the player asking for
+	// it got "I couldn't find that on the shelf" six times while the matcher
+	// was right every time. The shelf tells the truth; the picks refuse.
+
+	int cleanGen = nwiShelfGeneration();
+	nwiWrite("shelf:" + cleanGen + ":" + $item[turtle pheromones].to_int(), "1");
+	check("the shelf admits it is there", count(nwiShelf()), 6);
+	check("and it is named as unsendable",
+		nwiUnmailable()[0], "turtle pheromones");
+
+	nwi_move stopped = nwiPicksOpen();
+	check("the picks will not open", stopped.ok, false);
+	check("saying which prize", stopped.why.contains_text("turtle pheromones"), true);
+	check("and the stage has not moved", nwiPhase(), "shelf");
+
+	// A fresh generation without it, which is what taking it out of the
+	// Display Case and pressing Refresh does.
+	plantShelf();
+	check("a refreshed shelf is clean", count(nwiUnmailable()), 0);
+
+	check("picks open", nwiPicksOpen().ok, true);
+
+	// A COMMAND IS NOT A PICK. Every PM in this stage is tried as an item
+	// name, so without routing it first "!shelf" would be refused as a pick
+	// and the player told it was not on the shelf -- which is the opposite of
+	// what they asked.
+	string beforeCommand = picked("nwiPlayerTrowel");
+	nwiChat("nwiPlayerTrowel", "!shelf", "");
+	check("asking for the shelf does not change a pick",
+		picked("nwiPlayerTrowel"), beforeCommand);
+	check("and does not take them out of the game", nwiIsPlayer("nwiPlayerTrowel"), true);
+	check("and the stage says so", nwiPhase(), "picks");
+
+	nwiChat("nwiPlayerBasket", "earthenwaer muffin tin", "");          // a typo
+	nwiChat("nwiPlayerTrowel", "hodgmans blanket", "");             // punctuation
+	nwiChat("NWIplAyerGrommet", "peace turkey outline", "");
+	// NWIPLAYERCRATE COLLIDES WITH NWIPLAYERBASKET, which is the game.
+	nwiChat("nwiPlayerCrate", "earthenware muffin tin", "");
+	check("a typo lands", picked("nwiPlayerBasket"), "earthenware muffin tin");
+	check("so does a missing apostrophe", picked("nwiPlayerTrowel"), "Hodgman's blanket");
+	check("everybody has picked", count(nwiMissing()), 0);
+
+	// A MESSAGE THE MATCHER CANNOT READ DOES NOT REPLACE ONE IT COULD. Chatter
+	// arrives in the same window as picks and from the same people -- this is
+	// a real line, from somebody who had already chosen -- and recording it
+	// over their choice would take a prize off them for talking.
+	nwiChat("nwiPlayerLadle", "oh my plox. you said turkey! rule breaker!", "");
+	check("chatter does not change a pick", picked("nwiPlayerLadle"), "cocoa of youth");
+
+	// A second pick replaces the first, which is what an append-only record
+	// keyed by player gets for free.
+	nwiChat("nwiPlayerLadle", "Tales from the Fireside", "");
+	check("a change of mind replaces", picked("nwiPlayerLadle"), "Tales from the Fireside");
+
+	// But from somebody with nothing to lose it IS kept, because those words
+	// are the only thing the host can act on and they read them better than
+	// the matcher does. Taken off again straight after, so the counts the rest
+	// of this test makes are the game's own.
+	nwiJoin("nwiPlayerGravel", "in please");
+	nwiChat("nwiPlayerGravel", "do you have a wand of nagamar", "");
+	check("an unreadable pick is kept as their words", picked("nwiPlayerGravel"), "(held)");
+	check("and counts as no pick at all", nwiTally().picked, 5);
+	nwiRemove("nwiPlayerGravel");
+	check("the roster is back to the game's own", nwiPlayerCount(), 5);
+
+	// --- The rule --------------------------------------------------------------------
+
+	nwi_tally got = nwiTally();
+	check("five picks counted", got.picked, 5);
+	check("three win", count(got.winners), 3);
+	check("one item nobody gets", count(got.contested), 1);
+	check("and it is the one two people asked for",
+		got.contested[0].to_int().to_item().to_string(), "earthenware muffin tin");
+	check("with both their names on it",
+		got.pickedBy[got.contested[0]].contains_text("nwiPlayerBasket")
+			&& got.pickedBy[got.contested[0]].contains_text("nwiPlayerCrate"), true);
+	check("the colliders win nothing", got.won contains "nwiplayerbasket", false);
+	check("a winner is recorded against their prize",
+		got.won["nwiplayertrowel"].to_item().to_string(), "Hodgman's blanket");
+
+	// --- A kick, and the spot it leaves ------------------------------------------------
+
+	// Somebody new, who has not picked, so there is a straggler to chase.
+	nwiAdvance("idle");
+	set_property("nwiPhase", "picks");
+	nwiJoin("nwiPlayerMantle", "sign me up");
+	check("six players now", nwiPlayerCount(), 6);
+	check("one of them owes a pick", count(nwiMissing()), 1);
+
+	// --- NOBODY IS A STRAGGLER STRAIGHT AWAY -------------------------------------------
+	//
+	// nwiIdle() is nwiMissing() plus a clock, and the clock is why a nudge in
+	// the first minute of the phase does not name the whole roster back to
+	// itself. Checked BEFORE the kick below, because a kick built on the
+	// wrong one of those two lists ends the game.
+
+	string wasWait = get_property("nwiNudgeAfterMinutes");
+	set_property("nwiNudgeAfterMinutes", "10");
+	check("they owe a pick but have not been quiet long", count(nwiIdle()), 0);
+	nwi_move early = nwiNudge();
+	check("so the nudge holds off", early.ok, false);
+	check("and says which it is", early.why.contains_text("still to pick"), true);
+	check("the kick holds off too", nwiKickIdle().ok, false);
+	check("and nobody was kicked", nwiPlayerCount(), 6);
+
+	// 0 is the other end of the same setting: chase them at once.
+	set_property("nwiNudgeAfterMinutes", "0");
+	check("with no wait they are idle at once", count(nwiIdle()), 1);
+	check("the nudge names them", nwiNudge().said[0].contains_text("nwiPlayerMantle"), true);
+
+	// Somebody not signed up, while no spots are open: nothing happens.
+	nwiChat("nwiPlayerHinge", "can I get in?", "");
+	check("a stranger with no spot open stays out", nwiPlayerCount(), 6);
+
+	nwi_move kick = nwiKickIdle();
+	check("the kick goes through", kick.ok, true);
+	check("and names them", kick.said[0].contains_text("nwiPlayerMantle"), true);
+	// ONE NAME READS AS ONE NAME. The host writes both forms -- "<name> is
+	// kicked for innactivity. First PM gets the open spot." against "<name>
+	// and <name> are kicked" -- so there are two templates and this is the one
+	// that must have been chosen.
+	check("in the singular", kick.said[0].contains_text("nwiPlayerMantle is kicked"), true);
+	check("five left", nwiPlayerCount(), 5);
+	check("with a spot open", nwiOpenSpots(), 1);
+
+	// AND THE ONE PERSON THE SPOT IS NOT FOR IS THE ONE WHO LOST IT. The line
+	// that just went out says "First PM NOT SIGNED UP gets the open spot", so
+	// a kicked player PMing "sorry!" must not take their own place back.
+	//
+	// It used to, and it quietly broke the count for the rest of the night:
+	// the rejoin moved nwiOpenSpots() twice -- the kicked tally fell as their
+	// state changed, and the late-join path then added one to spots:filled --
+	// and `filled` never comes back down, so every later kick announced a spot
+	// that no PM could take, with nothing said.
+	nwiChat("nwiPlayerMantle", "sorry! i'm here", "");
+	check("the kicked player cannot let themselves back in", nwiPlayerCount(), 5);
+	check("and the spot is still there for somebody else", nwiOpenSpots(), 1);
+
+	// NOW the stranger gets in -- "First PMs not signed up get the open spots."
+	nwiChat("nwiPlayerHinge", "me please!", "");
+	check("and now the stranger is in", nwiPlayerCount(), 6);
+	check("the spot is used up", nwiOpenSpots(), 0);
+	nwiChat("nwiPlayerTrellis", "me too?", "");
+	check("the next one is too late", nwiPlayerCount(), 6);
+
+	// --- A kicked player takes their pick with them --------------------------------------
+
+	nwiJoin("nwiPlayerBurlap", "me as well");
+	nwiChat("nwiPlayerBurlap", "cocoa of youth", "");
+	check("they picked", picked("nwiPlayerBurlap"), "cocoa of youth");
+	nwiKick("nwiPlayerBurlap");
+	check("and a kick withdraws it", picked("nwiPlayerBurlap"), "(nothing)");
+
+	// And the list-making the kick line is built from, since a sentence names
+	// people differently from the way a list does.
+	string [int] three;
+	three[0] = "nwiPlayerDustpan"; three[1] = "nwiPlayerThimble"; three[2] = "nwiPlayerSpatula";
+	check("three names read as a sentence", nwiJoinAnd(three), "nwiPlayerDustpan, nwiPlayerThimble and nwiPlayerSpatula");
+	string [int] alone;
+	alone[0] = "nwiPlayerGravel";
+	check("and one name is just the name", nwiJoinAnd(alone), "nwiPlayerGravel");
+	check("small counts are words", nwiCountWord(3), "three");
+	check("and large ones are not", nwiCountWord(14), "14");
+	// nwiPlayerLadle had cocoa of youth earlier and changed their mind, so nobody
+	// is on it now; the tally should not be holding it against the kicked one.
+	nwi_tally after = nwiTally();
+	check("the item is free again",
+		after.pickedBy contains $item[cocoa of youth].to_int().to_string(), false);
+
+	// --- Closing up ---------------------------------------------------------------------
+
+	check("picks close", nwiTallyUp().ok, true);
+	check("the stage is the tally", nwiPhase(), "tally");
+	nwi_move winners = nwiWinners();
+	check("the winner list goes out", winners.ok, true);
+	check("naming a winner and their prize",
+		winners.said[0].contains_text("nwiPlayerTrowel (Hodgman's blanket)"), true);
+	check("and reading it moves on to the prizes", nwiPhase(), "prizes");
+
+	// AND THE PRIZES WENT WITH IT. This is the check that would have caught
+	// 2026-11-28, where three winners were read out and nothing was sent: the
+	// announcement and the sending were two presses and only one of them
+	// looked necessary.
+	//
+	// "dry", not "ok": the dry run records what it would have sent and sends
+	// nothing, which is the whole reason this test can exercise the path at
+	// all.
+	check("every prize is recorded as sent",
+		nwiPrizeState("nwiPlayerTrowel").starts_with("dry"), true);
+	check("and it is the prize they won",
+		nwiPrizeState("nwiPlayerTrowel").contains_text($item[Hodgman's blanket].to_int().to_string()),
+		true);
+	check("the note says how many went", winners.note.contains_text("3 sent"), true);
+
+	// Pressing it again must not send a second time. In a real run
+	// nwiPrizeSent() refuses on the "ok" record; here the point is that it
+	// stays one game's worth of prizes and does not multiply.
+	nwi_move twice = nwiWinners();
+	check("reading them out again is allowed", twice.ok, true);
+	check("and the stage has not moved", nwiPhase(), "prizes");
+
+	// A pick arriving now is a player talking, not a pick.
+	string was = picked("nwiPlayerTrowel");
+	nwiChat("nwiPlayerTrowel", "cocoa of youth", "");
+	check("a message after the picks close changes nothing",
+		picked("nwiPlayerTrowel"), was);
+
+	check("the game finishes", nwiFinish().ok, true);
+	check("and nothing is live", nwiPhase(), "done");
+
+	// --- Stages cannot be skipped or wound back -------------------------------------------
+
+	check("a finished game will not re-open picks", nwiAdvance("picks"), false);
+	check("nor go back a step", nwiAdvance("tally"), false);
+	check("but it can be abandoned", nwiAdvance("idle"), true);
+
+	set_property("nwiNudgeAfterMinutes", wasWait);
+	set_property("nwiPlayerCap", wasCap);
+	set_property("nwiSayInTalkie", wasTalkie);
+	set_property("nwiSayInGames", wasGames);
+	set_property("nwiSayInClan", wasClan);
+	set_property("nwiPlayIn", wasPlayIn);
+	set_property("nwiSignupMinutes", wasMinutes);
+	set_property("nwiAnnounceEvery", wasEvery);
+	set_property("nwiNicknames", wasNicks);
+	set_property("nwiDryRun", wasDry);
+	set_property("nwiPhase", wasPhase);
+	set_property("nwiGameId", wasGame);
+
+	if (failures == 0) print("nwi_game: all cases passed", "green");
+	else print(failures + " failure(s)", "red");
+}

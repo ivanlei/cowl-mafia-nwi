@@ -1,0 +1,310 @@
+// nwi_shelf.ash -- the prizes, read off one shelf of the host's Display Case.
+//
+// KOLMAFIA WILL NOT TELL US. It does model shelves -- DisplayCaseManager parses
+// them out of managecollectionshelves.php and the GUI shows them -- but nothing of
+// that reaches ASH: get_display() answers item->count for the whole case with
+// no shelf anywhere in it. So the page is fetched and read here, with the two
+// patterns DisplayCaseManager itself uses, which is the nearest thing to a
+// supported shape there is.
+//
+// READ ON DEMAND, NEVER AT GAME START. The order the host works in is: open
+// signups, see how many turned up, THEN stock the shelf to that number -- "I
+// wont know how many prizes to have up until I know how many players there
+// are". A shelf read when the game opened would be a shelf that does not exist
+// yet. It is read when the host says it is ready, and re-read whenever they
+// say so again, because adding prizes late is normal: "a few more players than
+// I expected. Give me like 5 min to toss in some more prizes".
+//
+// AND IT IS CACHED IN THE GAME'S OWN FILE, because the thing that needs it
+// most is the chatbot handler, which in stock KoLmafia runs inline on the chat
+// poller's thread. A page fetch there would stall chat for every player's PM.
+//
+// A REFRESH REPLACES RATHER THAN ADDS. The record is append-only, so the way
+// to drop an item that has left the shelf is a generation number: every read
+// writes its items under a new one, and only the current generation is read
+// back. Without it a prize taken off the shelf would stay pickable for ever.
+
+import <nwi_game.ash>
+
+// `</tr><tr...><td>NAME (COUNT)</td> ... javascript:addform(ITEMID, SHELF,`
+// -- one row of the case. The count is optional: KoL writes it only when there
+// is more than one.
+string NWI_ROW_PATTERN =
+	"</tr><tr[^>]*><td>(.*?)(?: \\((\\d+)\\))?</td>.*?javascript:addform\\((\\d+), (\\d+),";
+
+// `var shelves = {"0":"Books","1":"NWI"};` in a <script> near the top.
+string NWI_SHELVES_PATTERN = "var shelves = \\{(.*?)\\}";
+string NWI_SHELF_PATTERN = "\"(\\d+)\":\"([^\"]*)\"";
+
+record nwi_prize {
+	item what;
+	int count;
+};
+
+// --- Reading the page -------------------------------------------------------
+
+// Which shelf is the one the host named, by its heading. Case-insensitive and
+// by substring, so "NWI" finds "NWI prizes" and "nwi" -- the heading is typed
+// by hand into KoL and is not going to match a setting exactly.
+//
+// -1 when no shelf matches, which is a thing the console has to say out loud:
+// a mistyped shelf name reads exactly like an empty shelf otherwise.
+int nwiShelfNumber(string page, string want) {
+	matcher all = create_matcher(NWI_SHELVES_PATTERN, page);
+	if (!all.find()) return -1;
+	string list = all.group(1);
+	string lower = want.to_lower_case();
+	matcher one = create_matcher(NWI_SHELF_PATTERN, list);
+	while (one.find()) {
+		// DECODED FIRST. KoL writes the headings into the page as HTML, so a
+		// shelf called "Skills & Crap" arrives as "Skills &amp; Crap" and a
+		// host who types its name gets told there is no such shelf.
+		string name = one.group(2).entity_decode().to_lower_case();
+		if (name.contains_text(lower)) return one.group(1).to_int();
+	}
+	return -1;
+}
+
+// Every shelf's heading, in order, so the console can offer them rather than
+// make the host guess at the spelling.
+string [int] nwiShelfNames(string page) {
+	string [int] out;
+	matcher all = create_matcher(NWI_SHELVES_PATTERN, page);
+	if (!all.find()) return out;
+	matcher one = create_matcher(NWI_SHELF_PATTERN, all.group(1));
+	while (one.find()) out[one.group(1).to_int()] = one.group(2).entity_decode();
+	return out;
+}
+
+// The items on one shelf. Keyed by item so a case holding two of a thing on
+// one shelf is one prize with a count, which is what KoL's own page says.
+nwi_prize [item] nwiShelfOn(string page, int shelf) {
+	nwi_prize [item] out;
+	if (shelf < 0) return out;
+	matcher row = create_matcher(NWI_ROW_PATTERN, page);
+	while (row.find()) {
+		if (row.group(4).to_int() != shelf) continue;
+		int id = row.group(3).to_int();
+		item what = id.to_item();
+		// An item this KoLmafia has never heard of cannot be matched against
+		// or sent, so it is left out rather than listed as something nobody
+		// can pick. Rare, and worth the console saying the counts differ.
+		if (what == $item[none]) continue;
+		// AN ITEM THAT CANNOT BE MAILED STAYS ON THE SHELF. It was dropped
+		// here for one afternoon and that was wrong twice over: turtle
+		// pheromones is untradeable, a host really had put it out as a prize,
+		// and a player spent six messages trying to choose something the
+		// script could not see and would not explain. A shelf is a record of
+		// what is on the shelf.
+		//
+		// The real problem it was trying to solve is real -- KoL drops an
+		// ungiftable attachment and sends the kmail empty, and KoLmafia calls
+		// that success -- so the check lives in nwiSendPrize() now, where the
+		// failure actually happens and can be reported to the host.
+		nwi_prize prize;
+		prize.what = what;
+		// A step at a time: group(2) is empty when KoL wrote no count, and
+		// "".to_int() is 0, which would read as a prize that is not there.
+		string many = row.group(2);
+		prize.count = (many != "" && many.is_integer()) ? many.to_int() : 1;
+		out[what] = prize;
+	}
+	return out;
+}
+
+// --- The cache, in the game's file ------------------------------------------
+
+// Rows as a parameter, so a game that is over can be read the same way -- see
+// the same shape on nwiPlayers() in nwi_game.ash. `nwi results` needs the
+// shelf to say which prizes nobody picked at all.
+int nwiShelfGeneration(string [string] rows) {
+	foreach key, value in rows {
+		if (key == "shelf:gen" && value.is_integer()) return value.to_int();
+	}
+	return 0;
+}
+
+int nwiShelfGeneration() {
+	return nwiShelfGeneration(nwiRead());
+}
+
+// When the current generation was read, so the console can say how stale it is.
+int nwiShelfReadAt() {
+	foreach key, value in nwiRead() {
+		if (key == "shelf:at" && value.is_integer()) return value.to_int();
+	}
+	return 0;
+}
+
+nwi_prize [item] nwiShelf(string [string] rows) {
+	nwi_prize [item] out;
+	int gen = nwiShelfGeneration(rows);
+	if (gen == 0) return out;
+	string want = "shelf:" + gen + ":";
+	foreach key, value in rows {
+		if (!key.starts_with(want)) continue;
+		string id = key.substring(want.length());
+		if (!id.is_integer()) continue;
+		item what = id.to_int().to_item();
+		if (what == $item[none]) continue;
+		nwi_prize prize;
+		prize.what = what;
+		prize.count = value.is_integer() ? value.to_int() : 1;
+		out[what] = prize;
+	}
+	return out;
+}
+
+// BELOW the version it calls: ASH resolves against what it has already read.
+nwi_prize [item] nwiShelf() {
+	return nwiShelf(nwiRead());
+}
+
+// The prizes on the shelf that KoL will not let anybody mail.
+//
+// TransferItemRequest.generateSubInstances() drops an attachment failing
+// isGiftable() -- TRADEABLE || GIFT -- and sendEmpty is true, so the kmail
+// goes out empty and KoLmafia calls it a success. An item can be displayable
+// and still be neither: turtle pheromones is exactly that, and a host had one
+// out as a prize.
+//
+// Named rather than counted, because the host has to go and find them in the
+// Display Case.
+string [int] nwiUnmailable(string [string] rows) {
+	string [int] out;
+	foreach what, prize in nwiShelf(rows) {
+		if (is_giftable(what)) continue;
+		out[count(out)] = nwiItemName(what);
+	}
+	return out;
+}
+
+string [int] nwiUnmailable() {
+	return nwiUnmailable(nwiRead());
+}
+
+// The shelf written out for somebody to read.
+//
+//     pie crust, adder bladder (3), flaming crutch
+//
+// A COUNT ONLY WHERE THERE IS MORE THAN ONE, because "(1)" after forty names
+// is forty pieces of noise and the thing a player is scanning for is the name.
+//
+// Shelf order is whatever KoL's page gave, which is the order the host put
+// them in -- and the order they will see when they go and look.
+// Taking a prize map rather than a game's rows, so something which has read
+// the live Display Case and kept no record -- `nwi shelfmail`, `nwi testpick`
+// -- words the shelf exactly as a game does.
+string nwiShelfListOf(nwi_prize [item] shelf) {
+	string out = "";
+	foreach what, prize in shelf {
+		if (out != "") out = out + ", ";
+		out = out + nwiItemName(what);
+		if (prize.count > 1) out = out + " (" + prize.count + ")";
+	}
+	return out;
+}
+
+string nwiShelfList(string [string] rows) {
+	return nwiShelfListOf(nwiShelf(rows));
+}
+
+string nwiShelfList() {
+	return nwiShelfList(nwiRead());
+}
+
+// --- The fetch ---------------------------------------------------------------
+
+record nwi_shelf_read {
+	boolean ok;
+	string why;        // why not, when it is not ok
+	int shelf;         // which shelf number was read
+	int items;         // how many prizes are on it
+};
+
+// The one page fetch this feature makes outside of sending a prize. Called by
+// the console's "Read shelf" and "Refresh", never by the chat handler.
+// What is on the shelf RIGHT NOW, read from the Display Case and written
+// nowhere.
+//
+// Split out of nwiShelfFetch() so that something which is not a game can ask:
+// `nwi shelfmail` sends somebody the prize list with no game running, and the
+// page-reading and the good "no shelf called that, yours are:" message should
+// exist once.
+record nwi_shelf_live {
+	boolean ok;
+	string why;
+	int shelf;
+	nwi_prize [item] prizes;
+};
+
+nwi_shelf_live nwiShelfLive() {
+	nwi_shelf_live out;
+	out.shelf = -1;
+
+	// managecollectionSHELVES.php, not managecollection.php. The latter is the
+	// put-in/take-out form and has no shelf in it anywhere, which is a
+	// half-hour nobody else needs to spend.
+	string page = visit_url("managecollectionshelves.php", false);
+	if (page == "" || !page.contains_text("addform(")) {
+		// Same lesson as reading a mall store: a page that did not arrive and
+		// a case with nothing in it are both "no rows", and reporting the
+		// first as the second sends the host looking at a shelf that is fine.
+		out.why = "the Display Case shelves page did not load";
+		return out;
+	}
+
+	string want = nwiShelfName();
+	int shelf = nwiShelfNumber(page, want);
+	if (shelf < 0) {
+		// NAMED, NOT DUMPED. The first version put the shelves map through
+		// to_json(), which on a real Display Case is twenty-one headings of
+		// raw JSON across the page. What the host needs is the list they can
+		// pick the right spelling out of.
+		string list = "";
+		foreach i, name in nwiShelfNames(page) {
+			if (name == "-none-") continue;
+			if (list != "") list = list + ", ";
+			list = list + name;
+		}
+		out.why = "no shelf called \"" + want + "\". Yours are: " + list;
+		return out;
+	}
+
+	out.prizes = nwiShelfOn(page, shelf);
+	out.shelf = shelf;
+	out.ok = true;
+	return out;
+}
+
+nwi_shelf_read nwiShelfFetch() {
+	nwi_shelf_read out;
+	out.shelf = -1;
+	if (nwiGameId() == "") {
+		out.why = "there is no game to read a shelf for";
+		return out;
+	}
+
+	nwi_shelf_live live = nwiShelfLive();
+	if (!live.ok) {
+		out.why = live.why;
+		return out;
+	}
+
+	nwi_prize [item] prizes = live.prizes;
+	int gen = nwiShelfGeneration() + 1;
+	buffer lines;
+	foreach what, prize in prizes {
+		lines.append("shelf:" + gen + ":" + what.to_int() + "\t" + prize.count + "\n");
+	}
+	lines.append("shelf:at\t" + (now_to_int() / 1000) + "\n");
+	// THE GENERATION LAST, so a read interrupted half way through leaves the
+	// previous shelf intact rather than a new one with some of its items.
+	lines.append("shelf:gen\t" + gen + "\n");
+	append_buffer_to_file(lines, "data/" + nwiGameFile());
+
+	out.ok = true;
+	out.shelf = live.shelf;
+	out.items = count(prizes);
+	return out;
+}

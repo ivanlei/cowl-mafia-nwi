@@ -1,0 +1,265 @@
+// nwi_bot.ash -- what happens when a message arrives.
+//
+// THIS RUNS ON KOLMAFIA'S CHAT POLLER THREAD, inline, in stock KoLmafia:
+// ChatManager.invokeChatScript() calls the interpreter and waits for it. Every
+// millisecond spent here is a millisecond the poller is not polling, and a
+// message that arrives meanwhile waits behind this one. So the rule for this
+// file is that it does as little as it can get away with:
+//
+//   it reads a preference to find the stage, which costs nothing;
+//   it reads the game's own file, which is a few dozen lines;
+//   it matches against a shelf that was cached when the host said the shelf
+//   was ready, so there is NO page fetch here, ever;
+//   and it sends exactly one private message.
+//
+// Everything expensive -- reading the Display Case, announcing, tallying,
+// sending prizes -- belongs to the console and the gCLI, where it can take as
+// long as it takes.
+//
+// WHAT A MESSAGE MEANS IS THE STAGE'S ANSWER, NOT A KEYWORD'S. This is the
+// thing most worth getting right, and the logs make it plain. People join
+// with "please sign me up", "sign me up... but im ambien", "we who are about
+// to rob the museum salute you!" and "sign me up please. and consider removing
+// bat wings just today as a social experiment." There is no word in common.
+// Looking for one would turn players away, and the host does not look for one
+// either -- a PM while signups are open IS a signup, and a PM from somebody
+// who can pick IS a pick.
+//
+// WHICH MEANS THIS READS MESSAGES THAT WERE NEVER MEANT FOR IT. A host gets
+// PMs about other things while a game is running. The answer is not a keyword
+// -- it is that nothing a player wrote is thrown away, so the host can see the
+// message and take the name off (nwiRemove) or read the words themselves. This
+// file therefore KEEPS TEXT IT COULD NOT USE, which is the one thing it does
+// beyond the minimum, and it costs a line in a file that is being appended to
+// anyway.
+
+import <nwi_game.ash>
+import <nwi_match.ash>
+import <nwi_chat.ash>
+
+// --- Signing up ---------------------------------------------------------------
+
+void nwiBotSignup(string sender, string said) {
+	if (nwiJoin(sender, said)) {
+		nwiSayTo(sender, nwiSayConfirmed());
+		return;
+	}
+	// They did not join, and there are two reasons for that.
+	//
+	// NOT IN: the host removed them. Nothing they send puts them back, and
+	// nothing is said -- see nwiJoin and nwiRemove.
+	if (!nwiIsPlayer(sender)) return;
+
+	// ALREADY IN: a second message. No second "Confirmed", because that reads
+	// as a second entry and there is no such thing -- but it is not thrown
+	// away either, because a player eligible to pick has whatever they say
+	// read as a choice, and this window is no exception. It is kept with no
+	// item against it and matched the moment the shelf arrives.
+	//
+	// AND NOTHING IS SAID ABOUT IT, which is the whole reason this is not
+	// nwiBotPick. Nobody has been told to go and choose yet, so answering
+	// "sorry, did that work?" with "the prize shelf isn't up yet, I'll check
+	// your pick against it" is a reply to a question they did not ask. If it
+	// turns out to be a pick, nwiRematch tells them what it read; if it turns
+	// out to be nothing, they hear nothing -- which is the state the pick is
+	// written in here, "" rather than "held".
+	if (!nwiHasPick(sender)) nwiSetPick(sender, $item[none], said, "");
+}
+
+// --- Picking --------------------------------------------------------------------
+
+void nwiBotPick(string sender, string said) {
+	nwi_prize [item] shelf = nwiShelf();
+
+	// HELD, NOT REFUSED. People read "PM me the name of an item" and send one
+	// while the host is still stocking the Display Case. Throwing that away
+	// would cost them the game for being quick, so it is recorded with no
+	// item against it and matched when the shelf arrives -- see nwiRematch().
+	if (count(shelf) == 0) {
+		if (!nwiHasPick(sender)) nwiSetPick(sender, $item[none], said, "held");
+		nwiSayTo(sender, nwiSayPickHeld());
+		return;
+	}
+
+	nwi_match got = nwiMatch(said, shelf);
+	if (got.what == $item[none]) {
+		// KEPT, BUT NOT AS A PICK. It carries no item, so the tally cannot
+		// hand anything to it and the nudge still counts them as owing a
+		// selection -- nwiMissing() asks for item > 0. What it is for is the
+		// console: the host sees the words and decides for themselves whether
+		// that was a pick the matcher fumbled or somebody talking.
+		//
+		// Only when they have nothing to lose. See nwiHasPick.
+		//
+		// AND IT IS OWED NOTHING FURTHER -- state "", not "held": the
+		// rejection goes out on the next line, so a later shelf read must not
+		// send it again. See nwiRematch.
+		if (!nwiHasPick(sender)) nwiSetPick(sender, $item[none], said, "");
+		nwiSayTo(sender, nwiPickRefusal(got, count(shelf)));
+		return;
+	}
+
+	nwiSetPick(sender, got.what, said, "");
+	// SAID BACK, EVERY TIME. This is what makes a fuzzy matcher safe: the
+	// player sees what it read and can correct it, so a wrong match is caught
+	// by them in a minute rather than by the tally at the end.
+	nwiSayTo(sender, nwiFill(nwiSayPickTaken(), "item", nwiItemName(got.what)));
+}
+
+// --- Taking a spot a kick left open ----------------------------------------------
+
+void nwiBotLateJoin(string sender, string said) {
+	if (nwiOpenSpots() <= 0) return;
+	if (!nwiJoin(sender, said)) return;
+	nwiFillSpot();
+	nwiSayTo(sender, nwiSayConfirmed());
+}
+
+// --- The one entry point ----------------------------------------------------------
+
+// Somebody asking what the prizes are.
+//
+// A KMAIL, not a private message, because a shelf of forty prizes is four or
+// five chat lines and this is one message they can read standing at the
+// Display Case. If the kmail will not go -- an unknown name, the day's cap --
+// the list goes by PM instead, because the player asked a question and silence
+// reads as being ignored.
+// Sending somebody the shelf, in as many kmails as KoL's length limit needs.
+//
+// Taken out of nwiBotShelf() so the gCLI's `nwi shelfmail <player>` sends
+// exactly what a player asking for it gets -- the same template, the same
+// splitting, the same private-message fallback. A host checking the wording
+// before a game should be reading the real thing.
+void nwiMailShelf(string who, string list) {
+	// ROOM FOR THE WORDS AROUND IT. The template carries a sentence and the
+	// shelf's name, and a split list carries "(2 of 3)" as well, so the
+	// entries get what is left of KoL's 2000 rather than all of it. Measured
+	// by filling the template with nothing and counting what that costs.
+	string frame = nwiFill(nwiSayShelfList(), "shelf", nwiShelfName());
+	frame = nwiFill(frame, "items", "");
+	int room = NWI_KMAIL - frame.length() - 16;
+
+	string [int] parts = nwiChunk(list, room);
+	foreach i, chunk in parts {
+		string body = nwiFill(nwiSayShelfList(), "shelf", nwiShelfName());
+		body = nwiFill(body, "items", chunk);
+		// Numbered only when there is more than one, so the ordinary case --
+		// which is every game anybody has played -- reads as one sentence.
+		if (count(parts) > 1) {
+			body = body + " (" + (i + 1) + " of " + count(parts) + ")";
+		}
+		// A private message is the fallback for each piece on its own: if the
+		// kmail will not go for one it will not go for the next, but the
+		// player should still get what there is.
+		if (!nwiKmail(who, body)) nwiSayTo(who, body);
+	}
+}
+
+void nwiBotShelf(string sender) {
+	string list = nwiShelfList();
+	if (list == "") {
+		nwiSayTo(sender, nwiSayShelfNotUp());
+		return;
+	}
+	nwiMailShelf(sender, list);
+}
+
+void nwiChat(string sender, string message, string channel) {
+	// Cheapest tests first, and in this order: the common case by a long way
+	// is a channel message during no game at all, and it must cost one
+	// preference read.
+	string stage = nwiPhase();
+	if (stage == "idle" || stage == "done") return;
+	// PRIVATE MESSAGES ONLY. KoLmafia hands a chatbot script PMs with an empty
+	// channel, and gives it /clan and /talkie as well -- the game is announced
+	// in those, so reading them as picks would enter the host in their own
+	// game.
+	if (channel != "") return;
+	if (sender == "" || sender.to_lower_case() == my_name().to_lower_case()) return;
+	if (nwiGameId() == "") return;
+
+	// A COMMAND IS NEITHER A SIGNUP NOR A PICK, so it is read before both.
+	// Every other private message in this game is one or the other -- there is
+	// no keyword for either -- so "!shelf" arriving during signups would
+	// otherwise enter somebody on the strength of a question, and during the
+	// picks would be tried as an item name and refused.
+	string asked = message;
+	while (asked.starts_with(" ")) asked = asked.substring(1);
+	if (asked.to_lower_case().starts_with(nwiShelfCommand().to_lower_case())) {
+		nwiBotShelf(sender);
+		return;
+	}
+
+	if (stage == "signups") {
+		int cap = nwiPlayerCap();
+		// A cap turns away the player who was too slow, and says nothing,
+		// because the host is the one who should decide how that is put. The
+		// console shows them as turned away.
+		if (cap > 0 && nwiPlayerCount() >= cap && !nwiIsPlayer(sender)) {
+			nwiWrite("turnedaway:" + sender.to_lower_case(), sender);
+			return;
+		}
+		nwiBotSignup(sender, message);
+		return;
+	}
+
+	// From here on the stage is closed, shelf, picks, tally or prizes.
+	if (nwiIsPlayer(sender)) {
+		// A player talking after the picks are closed is talking, not picking.
+		if (stage == "tally" || stage == "prizes") return;
+		nwiBotPick(sender, message);
+		return;
+	}
+
+	// Not a player. The one thing this can be is somebody taking a spot a kick
+	// left open -- "First 2 PMs not signed up get the open spots" -- and only
+	// while picks are actually open.
+	if (stage == "picks") nwiBotLateJoin(sender, message);
+}
+
+// --- Catching up with a shelf that arrived late ------------------------------------
+//
+// Called by the console the moment the shelf is read, not by the chat handler:
+// it walks every held pick, and walking them on the poller's thread is exactly
+// what this file exists to avoid.
+//
+// Returns how many were matched, so the console can say so.
+
+record nwi_rematch {
+	int matched;
+	int stillHeld;
+};
+
+nwi_rematch nwiRematch() {
+	nwi_rematch out;
+	nwi_prize [item] shelf = nwiShelf();
+	if (count(shelf) == 0) return out;
+	nwi_player [string] players = nwiPlayers();
+
+	foreach key, pick in nwiPicks() {
+		if (pick.item > 0) continue;
+		if (!(players contains key) || players[key].state != "in") continue;
+		string who = players[key].name;
+		nwi_match got = nwiMatch(pick.said, shelf);
+		if (got.what == $item[none]) {
+			out.stillHeld = out.stillHeld + 1;
+			// ONE REJECTION PER MESSAGE, and only to somebody owed one. A
+			// pick sent while the shelf was still being stocked was answered
+			// with "I'll check it when the shelf is up" -- that is `held`, and
+			// this is the promise being kept. Everything else here is either a
+			// message that has already been rejected once, or one nobody was
+			// ever told anything about, and the host re-reads the shelf every
+			// time they add a prize: without this test both would be rejected
+			// again on every refresh.
+			if (pick.state == "held") {
+				nwiSayTo(who, nwiPickRefusal(got, count(shelf)));
+				nwiSetPick(who, $item[none], pick.said, "");
+			}
+			continue;
+		}
+		nwiSetPick(who, got.what, pick.said, "");
+		out.matched = out.matched + 1;
+		nwiSayTo(who, nwiFill(nwiSayPickTaken(), "item", nwiItemName(got.what)));
+	}
+	return out;
+}

@@ -1,0 +1,264 @@
+// nwi.ash -- the gCLI side of hosting a game.
+//
+// KoLmafia makes a script in scripts/ a command by its filename, so this is
+// `nwi` in the gCLI with no registration anywhere. One word per move, the same
+// moves the console's buttons make, calling the same functions -- so a host
+// without the relay browser open can run a whole game, and so the state is
+// inspectable from the place everything else about KoLmafia is.
+//
+// VARARGS, so that a bare `nwi` is a legal call. With `void main(string args)`
+// KoLmafia has no value for the parameter, asks for one with a modal dialog,
+// and every gCLI command typed behind it queues up until somebody notices.
+
+import <nwi_run.ash>
+import <nwi_results.ash>
+
+string nwiHelp() {
+	buffer out;
+	out.append("<table>");
+	void row(string command, string what) {
+		out.append("<tr><td><b>nwi " + command + "</b></td><td>&nbsp;" + what + "</td></tr>");
+	}
+	row("status", "where the game is up to");
+	row("results [all] [text]",
+		"every game played, newest first -- filter by date, player, nickname or item");
+	row("open [minutes]", "announce signups, ladder counting down to this (default nwiSignupMinutes)");
+	row("warn", "send whichever warning is due");
+	row("close", "close signups");
+	row("roster", "read the roster back");
+	row("shelf", "read the Display Case shelf -- again, to pick up late prizes");
+	row("shelfmail &lt;player&gt;", "kmail that player the shelf as it is now. No game needed");
+	row("testpick &lt;item&gt;", "what a player saying that would be told. Changes nothing");
+	row("picks", "tell everyone to go and choose");
+	row("nudge", "name whoever has not picked");
+	row("kick", "kick whoever has not picked and open their spots");
+	row("remove &lt;player&gt;", "take a name off -- a PM that was never a signup. Says nothing");
+	row("tally", "close the picks and work out the game");
+	row("winners", "read the winner list out AND send every prize -- again for any left");
+	row("send &lt;player&gt;", "send that winner their prize");
+	row("finish", "close the game");
+	row("abort", "abandon it without finishing");
+	out.append("</table>");
+	return out.to_string();
+}
+
+void nwiSayMove(nwi_move move) {
+	if (!move.ok) {
+		print("nwi: " + (move.why == "" ? "did nothing" : move.why), "red");
+	} else if (move.note != "") {
+		print("nwi: " + move.note, "green");
+	} else {
+		print("nwi: done", "green");
+	}
+	foreach i, line in move.said print("  said: " + line, "olive");
+	// NOT SAID, and the gCLI cannot say them. A channel line is posted by the
+	// NWI page, because mafia refuses submitnewchat.php from a script -- see
+	// nwi_said.toPage in nwi_chat.ash. There is no browser behind a gCLI
+	// command, so these are printed and go nowhere.
+	foreach i, line in move.say {
+		print("  NOT said (the NWI page says these): " + line, "red");
+	}
+}
+
+void nwiStatus() {
+	string stage = nwiPhase();
+	print("nwi: " + stage + (nwiGameId() == "" ? "" : " (game " + nwiGameId() + ")"));
+	if (stage == "idle" || nwiGameId() == "") return;
+
+	print("  " + nwiPlayerCount() + " players, " + nwiOpenSpots() + " spot(s) open");
+
+	// WHAT EACH OF THEM WROTE, while signups are open. There is no keyword, so
+	// a PM about anything at all is a signup, and this is the list the host
+	// reads to find the one that was not -- `nwi remove <name>` takes it off.
+	// Only in this stage: it is one line per player, which is forty-odd lines
+	// in a real game, and this is the only window where it is the question.
+	if (stage == "signups") {
+		foreach key, who in nwiPlayers() {
+			if (who.state != "in") continue;
+			print("    " + who.name + ": " + (who.said == "" ? "(nothing recorded)"
+				: "\"" + who.said + "\""), "olive");
+		}
+	}
+	nwi_prize [item] shelf = nwiShelf();
+	print("  shelf: " + (count(shelf) == 0 ? "not read yet" : count(shelf) + " prizes"));
+
+	string [int] missing = nwiMissing();
+	if (count(missing) > 0) {
+		print("  still to pick (" + count(missing) + "): " + nwiJoinNames(missing));
+	}
+
+	nwi_tally got = nwiTally();
+	if (got.picked > 0) {
+		print("  " + got.picked + " picks: " + count(got.winners) + " unique, "
+			+ count(got.contested) + " item(s) contested");
+		// THE CONTESTED ONES WITH THEIR PEOPLE, because that is what the
+		// host's story is made of -- one paragraph per group who went for the
+		// same thing -- and it is the one thing here that is not bookkeeping.
+		foreach i, id in got.contested {
+			print("    " + id.to_int().to_item() + ": " + got.pickedBy[id], "olive");
+		}
+	}
+
+	if (nwiDryRun()) print("  DRY RUN: nothing is actually said", "olive");
+}
+
+void main(string ... words) {
+	string command = count(words) > 0 ? words[0] : "";
+	string rest = "";
+	// foreach, NOT `for i from 1 to count(words) - 1`, which aborted every
+	// command this script has ever had.
+	//
+	// KoLmafia hands a script its arguments as ONE string unless the call is
+	// parenthesised -- CallScriptCommand: "Without parentheses, the parameters
+	// are a single string", arguments = new String[] {argumentString}. So
+	// count(words) is 1 for `nwi status` and 0 for a bare `nwi`, and the bound
+	// was 0.
+	//
+	// ASH's `for ... to` then COUNTS DOWN when the end is below the start
+	// (ForLoop: `up = current <= end`), so the first thing it did was read
+	// words[1] of a one-element array: "Array index [1] out of bounds (1)",
+	// and the script stopped there. The re-split below exists precisely
+	// because the arguments arrive as one word, and it was never reached.
+	foreach i, word in words {
+		if (i == 0) continue;
+		rest = rest + (rest == "" ? "" : " ") + word;
+	}
+	// A quoted call arrives as one word, so the verb is re-split out of it.
+	if (rest == "" && command.contains_text(" ")) {
+		int space = command.index_of(" ");
+		rest = command.substring(space + 1);
+		command = command.substring(0, space);
+	}
+
+	switch (command.to_lower_case()) {
+	case "":
+	case "help":
+		print_html(nwiHelp());
+		nwiStatus();
+		return;
+	case "status":
+		nwiStatus();
+		return;
+	// `wanted` and `everyGame`, not `want` and `all`: an ASH switch body is one
+	// scope, so every case's locals share it, and a name used twice is an
+	// error rather than a shadow.
+	case "results":
+		string wanted = rest;
+		boolean everyGame = false;
+		if (wanted == "all") {
+			everyGame = true;
+			wanted = "";
+		} else if (wanted.starts_with("all ")) {
+			everyGame = true;
+			wanted = wanted.substring(4);
+		}
+		foreach i, line in nwiResultsReport(wanted, everyGame) print(line);
+		return;
+	case "open":
+		int minutes = rest.is_integer() ? rest.to_int() : nwiSignupMinutes();
+		nwiSayMove(nwiOpen(minutes));
+		return;
+	case "warn":
+		int due = nwiWarningDue();
+		if (due == 0) {
+			print("nwi: no warning is due yet", "olive");
+			return;
+		}
+		nwiSayMove(nwiWarn(due));
+		return;
+	case "close":
+		nwiSayMove(nwiClose());
+		return;
+	case "roster":
+		nwiSayMove(nwiRoster());
+		return;
+	case "shelf":
+		nwiSayMove(nwiShelfRead());
+		return;
+	// BOTH OF THESE READ THE DISPLAY CASE LIVE and keep no record, so neither
+	// needs a game and neither disturbs one that is running. `shelfmail` is for
+	// a player who asked before the game; `testpick` is for the host checking
+	// the matcher against a real shelf -- it is the pick path with the writing
+	// taken out, so what it prints is what the player would be told.
+	case "shelfmail":
+		if (rest == "") {
+			print("nwi: shelfmail to whom?", "red");
+			return;
+		}
+		nwi_shelf_live mailing = nwiShelfLive();
+		if (!mailing.ok) {
+			print("nwi: " + mailing.why, "red");
+			return;
+		}
+		if (count(mailing.prizes) == 0) {
+			print("nwi: the \"" + nwiShelfName() + "\" shelf has nothing on it", "red");
+			return;
+		}
+		nwiMailShelf(rest, nwiShelfListOf(mailing.prizes));
+		print("nwi: kmailed " + count(mailing.prizes) + " prizes to " + rest, "green");
+		return;
+	case "testpick":
+		if (rest == "") {
+			print("nwi: testpick what?", "red");
+			return;
+		}
+		nwi_shelf_live trying = nwiShelfLive();
+		if (!trying.ok) {
+			print("nwi: " + trying.why, "red");
+			return;
+		}
+		if (count(trying.prizes) == 0) {
+			// What a real pick gets with no shelf up, which is a hold rather
+			// than a refusal -- see nwiBotPick.
+			print("nwi: the shelf is empty. A player would be told:", "olive");
+			print("  " + nwiSayPickHeld());
+			return;
+		}
+		nwi_match tried = nwiMatch(rest, trying.prizes);
+		if (tried.what == $item[none]) {
+			print("nwi: no pick (" + count(trying.prizes) + " prizes on the shelf)", "red");
+			print("  " + nwiPickRefusal(tried, count(trying.prizes)));
+			return;
+		}
+		print("nwi: " + nwiItemName(tried.what) + " (how: " + tried.how + ")", "green");
+		print("  " + nwiFill(nwiSayPickTaken(), "item", nwiItemName(tried.what)));
+		return;
+	case "picks":
+		nwiSayMove(nwiPicksOpen());
+		return;
+	case "nudge":
+		nwiSayMove(nwiNudge());
+		return;
+	case "kick":
+		nwiSayMove(nwiKickIdle());
+		return;
+	case "remove":
+		if (rest == "") {
+			print("nwi: remove who?", "red");
+			return;
+		}
+		nwiSayMove(nwiRemovePlayer(rest));
+		return;
+	case "tally":
+		nwiSayMove(nwiTallyUp());
+		return;
+	case "winners":
+		nwiSayMove(nwiWinners());
+		return;
+	case "send":
+		if (rest == "") {
+			print("nwi: send who?", "red");
+			return;
+		}
+		nwiSayMove(nwiSendOne(rest));
+		return;
+	case "finish":
+		nwiSayMove(nwiFinish());
+		return;
+	case "abort":
+		nwiAbandon();
+		print("nwi: game abandoned", "olive");
+		return;
+	}
+	print("nwi: don't know \"" + command + "\". Try `nwi help`.", "red");
+}

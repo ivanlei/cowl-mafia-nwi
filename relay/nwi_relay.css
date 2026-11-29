@@ -1,0 +1,433 @@
+/* nwi_relay.css -- the console.
+ *
+ * Loaded after KoL's own /images/styles.css, so what is here is only the
+ * difference: the page should look like the rest of the relay browser rather
+ * than like a web application that happens to be inside it.
+ *
+ * It is read on a phone as often as not -- a host runs a game from wherever
+ * they are -- so everything is one column and nothing depends on a width.
+ */
+
+#nwi {
+	/* KoL's own section-bar colour, named once. See "The section box" below
+	 * for why it is the literal colour and not a theme token. */
+	--nwi-bar: blue;
+	--nwi-bar-ink: #fff;
+	font-family: Arial, Helvetica, sans-serif;
+	font-size: 13px;
+	max-width: 46em;
+	margin: 0 auto;
+	padding: 8px;
+}
+
+#nwi-head {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	border-bottom: 1px solid #ccc;
+	padding-bottom: 6px;
+	margin-bottom: 8px;
+}
+
+#nwi-stage {
+	font-size: 15px;
+	font-weight: bold;
+}
+
+/* THE DRY RUN SAYS SO AT THE TOP, always. Everything else on this page looks
+ * identical whether lines are going out or not, and finding out which it was
+ * afterwards is the wrong time. */
+.nwi-dry-on {
+	background: #ffd;
+	border: 1px solid #cc0;
+	border-radius: 3px;
+	padding: 1px 6px;
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	color: #660;
+}
+
+/* --- The moves ----------------------------------------------------------- */
+
+#nwi-moves {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+
+.nwi-btn {
+	font-family: inherit;
+	font-size: 13px;
+	padding: 5px 10px;
+	border: 1px solid #999;
+	border-radius: 3px;
+	background: #f4f4f4;
+	cursor: pointer;
+}
+
+.nwi-btn:hover {
+	background: #e8e8e8;
+}
+
+/* The way out of a stage, set apart from the moves inside it: "Close signups"
+ * and "Nudge" are not the same kind of thing, and a row of identical buttons
+ * is how the wrong one gets pressed. */
+.nwi-next {
+	font-weight: bold;
+	border-color: #456;
+	background: #dde6ef;
+}
+
+.nwi-careful {
+	border-color: #a66;
+	background: #f6ecec;
+}
+
+.nwi-quiet {
+	color: #777;
+}
+
+button.nwi-quiet {
+	color: #777;
+	font-size: 11px;
+	margin-left: auto;
+}
+
+.nwi-label {
+	color: #555;
+}
+
+.nwi-minutes {
+	width: 4em;
+	font-family: inherit;
+	font-size: 13px;
+	padding: 3px;
+}
+
+/* --- What just happened ---------------------------------------------------- */
+
+/* The slot the Results box is drawn into. No margin of its own: the box
+ * inside it carries one, and two of them is a gap twice the size of every
+ * other gap on the page. */
+
+.nwi-note {
+	margin: 2px 0;
+	color: #264;
+}
+
+.nwi-warnline {
+	margin: 2px 0;
+	color: #933;
+}
+
+/* The exact line that went out, in a monospace box, because in a dry run it is
+ * the entire output and because the host's name is on it either way. */
+.nwi-line {
+	margin: 2px 0;
+	padding: 4px 6px;
+	background: #f6f6f2;
+	border-left: 3px solid #bbb;
+	font-family: Menlo, Consolas, monospace;
+	font-size: 11px;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+/* --- The section box: KoL's own ---------------------------------------------
+ *
+ * KoL divides every page into sections one way, everywhere: a blue bar with
+ * the section's name centred on it in white, and the section's contents under
+ * it inside a thin blue border. "Results:", "2002 Mr. Store", "Your Display
+ * Case" -- all the same box, and its markup is a two-row table:
+ *
+ *     <table width=95% cellspacing=0 cellpadding=0>
+ *       <tr><td style="color: white;" align=center bgcolor=blue><b>NAME</b></td></tr>
+ *       <tr><td style="padding: 5px; border: 1px solid blue;">...</td></tr>
+ *     </table>
+ *
+ * This page is a KoL page, so it is divided the same way. What was here before
+ * was a grey-bordered card with a bold <h3> in the corner, which is how a web
+ * application looks rather than how the game does.
+ *
+ * NOT A TABLE, AND COLLAPSIBLE. <details> and <summary>, so tapping the bar
+ * folds the section away and leaves the bar -- which is what a host wants on a
+ * phone, where a game with fifty players is a very long page and the roster is
+ * the part they have already read. A <details> folds itself, with no script.
+ *
+ * BLUE, LITERALLY, rather than a token. On the author's own account these
+ * pages take their bar colour from the theme, but this one installs on a
+ * stock KoLmafia where there is no theme to take it from -- so the colour is
+ * the game's, named here once, and the game's own boxes are what it has to
+ * sit beside.
+ */
+
+.nwi-box {
+	margin: 0 0 12px;
+}
+
+/* The bar.
+ *
+ * CENTRED THE WAY KoL CENTRES IT, which is why the marker is positioned rather
+ * than laid out: a flex row with a triangle at the start pushes the title off
+ * centre by the width of the triangle, and the title is the thing the eye is
+ * looking for. Out of the flow, the mark sits at the left edge and the title
+ * stays centred in the bar itself.
+ *
+ * THE MARKER IS DRAWN HERE because a <summary> is display:list-item by default
+ * and the triangle is its list marker -- any other display takes it away, in
+ * WebKit and in Blink both. So list-style and the -webkit- pseudo are both
+ * turned off (one of them is not enough for both engines) and ::before puts
+ * back a mark this file controls.
+ */
+.nwi-box > summary {
+	background: var(--nwi-bar);
+	color: var(--nwi-bar-ink);
+	cursor: pointer;
+	font-weight: bold;
+	list-style: none;
+	padding: 3px 26px;
+	position: relative;
+	text-align: center;
+}
+
+.nwi-box > summary::-webkit-details-marker { display: none; }
+
+/* A CHEVRON, DRAWN, NOT A CHARACTER. U+25B6 has emoji presentation by default,
+ * so a folded section comes out with Apple Color Emoji's blue rounded button
+ * on its bar in Safari and in every WKWebView, while Blink shows the text form
+ * and looks right -- and this page is read in a WKWebView as often as not. */
+.nwi-box > summary::before {
+	border-bottom: 1.5px solid currentColor;
+	border-right: 1.5px solid currentColor;
+	content: "";
+	height: 6px;
+	left: 9px;
+	opacity: 0.8;
+	position: absolute;
+	top: 50%;
+	transform: translateY(-50%) rotate(-45deg);
+	transition: transform 0.12s ease;
+	width: 6px;
+}
+
+.nwi-box[open] > summary::before { transform: translateY(-50%) rotate(45deg); }
+
+/* NO HOVER ON THE BAR, deliberately. KoL's own bars do not move under the
+ * pointer, a pointer is not a tap, and the device this is read on has no hover
+ * at all. The author, on a page of five of these: "the blue kol section boxes
+ * respond to mouse over with slight colour changes. that shouldn't happen on
+ * this page or any page." */
+
+/* The contents, inside KoL's thin border. No top border: the bar is the box's
+ * top edge, and a line between them is a seam the game does not have. The
+ * border is the BAR's colour rather than a grey, because the blue surround is
+ * as much of the box's look as the bar is. */
+.nwi-box-body {
+	border: 1px solid var(--nwi-bar);
+	border-top: 0;
+	padding: 6px 8px;
+}
+
+/* What the section says about itself before you read it -- how many players,
+ * how many prizes, whether the shelf has been read.
+ *
+ * IN THE BODY, NOT THE BAR. A bar carries a NAME AND NOTHING ELSE, which is
+ * the author's rule and is the game's: KoL never puts subtext in a section
+ * header, and this widget exists to look like the game. So the bar says
+ * "Players" and the count is the first line under it -- which does mean a
+ * folded section shows only its name, and that is what the game does too.
+ *
+ * The titles are in title case, by the rules a book title uses: every
+ * important word capitalised, the small joining ones left lower unless they
+ * open or close it. Sentence case is what anybody reaches for while writing
+ * the string, so it is worth saying -- nobody arrives at title case by
+ * accident. The one exception is a shelf's name, which is KoL's own and not
+ * ours to case, so it goes in the note rather than the bar.
+ */
+.nwi-box-note {
+	color: #666;
+	font-size: 0.9em;
+	margin: 0 0 6px;
+}
+
+.nwi-box-body p {
+	margin: 2px 0;
+}
+
+.nwi-table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.nwi-table td {
+	padding: 2px 4px;
+	vertical-align: top;
+	border-top: 1px solid #eee;
+}
+
+.nwi-table tr:first-child td {
+	border-top: 0;
+}
+
+.nwi-name {
+	width: 40%;
+	font-weight: bold;
+}
+
+/* What the host calls them, beside their own name.
+ *
+ * NOT BOLD, although the cell is: the KoL name is what identifies the row and
+ * the nickname is a thing being edited. Narrow, because a nickname is four or
+ * five letters -- the point of one is that it is short enough for forty of
+ * them to fit in two chat messages. */
+.nwi-nick {
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: normal;
+	margin-left: 6px;
+	padding: 1px 3px;
+	width: 7em;
+}
+
+.nwi-pick {
+	width: 45%;
+}
+
+.nwi-send {
+	width: 15%;
+	text-align: right;
+}
+
+/* A pick this could not read, shown as the player wrote it. It is the only
+ * thing on the page the host may have to act on by hand. */
+.nwi-held {
+	color: #a60;
+	font-style: italic;
+}
+
+/* What a player PM'd to join, in the same column a pick will later occupy.
+ *
+ * QUIET, AND IT HAS TO BE. There is no keyword for a signup, so the message
+ * that entered somebody might be "please sign me up" or might be a question
+ * about a mall price -- the host is the one who tells those apart, and these
+ * are the words they read. But it is NOT a pick, and in the column where a
+ * pick goes it must not be mistaken for one, which is why it is grey where a
+ * pick is black and an unread pick (.nwi-held) is orange. */
+.nwi-words {
+	color: #888;
+	font-style: italic;
+}
+
+/* A button inside a table row -- Remove, Send. Smaller than one in the moves
+ * row, because the row is the thing being read and the button is only the way
+ * to act on it. */
+.nwi-row-btn {
+	font-size: 11px;
+	padding: 2px 6px;
+}
+
+.nwi-out .nwi-name {
+	text-decoration: line-through;
+	color: #999;
+	font-weight: normal;
+}
+
+.nwi-taken .nwi-name {
+	color: #555;
+	font-weight: normal;
+}
+
+/* The collisions, which are the raw material for the host's story rather than
+ * bookkeeping like the rest -- a faint wash on the body, never on the bar,
+ * since a bar of a different blue would read as a different widget. */
+.nwi-story > .nwi-box-body {
+	background: #f7faff;
+}
+
+/* --- Settings ---------------------------------------------------------------- */
+
+.nwi-setting {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 4px 0;
+}
+
+.nwi-text {
+	font-family: inherit;
+	font-size: 13px;
+	padding: 3px;
+	flex: 1;
+	min-width: 6em;
+}
+
+/* The channels, and the two different questions about each one.
+ *
+ * A TABLE BECAUSE THERE ARE TWO QUESTIONS: whether a channel hears the game
+ * open, warn and close, and whether the game is actually played in it. A row
+ * of ticks can only answer the first, and the second used to be inferred from
+ * which tick came first -- a rule the page never said out loud and a host
+ * could break by tidying their settings. Two columns with headings say both.
+ *
+ * Left-aligned throughout, including the ticks, because the headings are the
+ * question and the controls read as answers under them. */
+.nwi-channels {
+	border-collapse: collapse;
+	margin: 4px 0 8px;
+}
+
+.nwi-channels th {
+	color: #666;
+	font-size: 0.9em;
+	font-weight: normal;
+	padding: 0 14px 2px 0;
+	text-align: left;
+}
+
+.nwi-channels td {
+	padding: 2px 14px 2px 0;
+	vertical-align: middle;
+}
+
+.nwi-channel-name {
+	white-space: nowrap;
+}
+
+/* A station number, not a setting of its own: /talkie is a radio and this is
+ * which frequency. Narrow, because it is three or four digits and sitting it
+ * beside the channel's name is the whole point of the row. */
+.nwi-freq {
+	font-family: inherit;
+	font-size: 13px;
+	margin-left: 6px;
+	padding: 2px;
+	width: 4.5em;
+}
+
+/* The play-in row's announce tick is disabled, not hidden. An empty cell there
+ * would read as "this one is not announced to", which is the opposite of what
+ * is true: the game is in that channel, so it always hears everything. */
+.nwi-channels input:disabled {
+	opacity: 0.6;
+}
+
+/* --- No dark mode, deliberately -----------------------------------------------
+ *
+ * This had a prefers-color-scheme: dark block, and it made the page
+ * unreadable. KoL's own /images/styles.css -- which this page loads first, so
+ * that it looks like the rest of the relay browser -- sets a WHITE background
+ * unconditionally. Honouring the browser's dark preference therefore painted
+ * #ddd text on a white page: measured, not guessed, in the relay browser with
+ * the system in dark mode.
+ *
+ * The right answer is not to patch the contrast but to leave it out. A relay
+ * page is a KoL page, KoL pages are light, and a dark island inside a white
+ * browser window is worse than either. Everything above is written for the
+ * light background it is actually drawn on.
+ */
+
+#nwi {
+	color: #222;
+}

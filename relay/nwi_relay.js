@@ -1,0 +1,1048 @@
+// nwi_relay.js -- the console's own behaviour.
+//
+// It polls nwi_api.ash, draws what came back, and turns a button into a move.
+// It holds no state of its own beyond what it last drew: every answer from the
+// endpoint is the whole game, so there is nothing to merge and nothing to go
+// stale.
+//
+// THE BUTTONS ARE THE STAGE MACHINE. Which ones exist is decided by the stage
+// the server reported, not by what the page thinks happened -- so a console
+// left open through a game run from the gCLI catches up on its next poll, and
+// a button cannot offer a move the server would refuse.
+//
+// Written so node can require it: the pure parts -- what moves a stage offers,
+// how a countdown reads -- are exported and tested, and the parts that touch
+// the document are not.
+
+(function (root) {
+	'use strict';
+
+	// --- What a stage offers ------------------------------------------------
+	//
+	// One row per stage: the moves, in the order a host makes them, and which
+	// one is the way out of this stage. The way out is drawn apart from the
+	// rest, because "Close signups" and "Nudge" are not the same kind of thing
+	// and a row of identical buttons is how the wrong one gets pressed.
+
+	var STAGES = {
+		idle: {
+			title: 'No game running',
+			moves: [],
+			out: { to: 'open', label: 'Open signups', arg: 'minutes' }
+		},
+		signups: {
+			title: 'Signups are open',
+			moves: [{ to: 'warn', label: 'Send the warning that is due' }],
+			out: { to: 'close', label: 'Close signups' }
+		},
+		closed: {
+			title: 'Signups closed',
+			moves: [],
+			out: { to: 'shelf', label: 'Read the prize shelf' }
+		},
+		// NO "Read the roster out" BUTTON, in either stage. Opening the picks
+		// reads it: the names and "If I called your name..." are one action in
+		// a real game, and as two buttons the instruction could go out without
+		// the names. A separate button would also let a host read the roster
+		// twice, once on its own and once on the way into the picks.
+		shelf: {
+			title: 'Prize shelf read',
+			moves: [{ to: 'shelf', label: 'Refresh the shelf' }],
+			out: { to: 'picks', label: 'Read the roster and open the picks' }
+		},
+		picks: {
+			title: 'Picks are open',
+			moves: [
+				{ to: 'shelf', label: 'Refresh the shelf' },
+				{ to: 'nudge', label: 'Name whoever has not picked' },
+				{ to: 'kick', label: 'Kick them and open their spots', warn: true }
+			],
+			out: { to: 'tally', label: 'Close the picks' }
+		},
+		tally: {
+			title: 'Picks closed',
+			moves: [],
+			out: { to: 'winners', label: 'Read the winners out and send the prizes' }
+		},
+		prizes: {
+			title: 'Sending prizes',
+			// Pressing it again re-reads the list and sends whatever is still
+			// owed -- nwiSendPrize() refuses a second send to the same winner,
+			// so this is the way back from a request that stopped halfway.
+			moves: [{ to: 'winners', label: 'Read them out again and send any left' }],
+			out: { to: 'finish', label: 'Finish the game' }
+		},
+		done: {
+			title: 'Game finished',
+			moves: [],
+			out: { to: 'open', label: 'Open another', arg: 'minutes' }
+		}
+	};
+
+	function stageOf(phase) {
+		return STAGES[phase] || STAGES.idle;
+	}
+
+	// --- Where a name can be taken off --------------------------------------
+	//
+	// Not a move in the table above, because it is not a move on the game: it
+	// is one button per roster row, and which rows have one depends on the
+	// stage rather than on the row.
+	//
+	// IT EXISTS BECAUSE THERE IS NO KEYWORD. Every PM while signups are open
+	// enters somebody, which is how the host does it by hand -- "we who are
+	// about to rob the museum salute you!" is a signup and no test would find
+	// it -- so a PM about anything else enters them too, and this is the undo.
+	//
+	// UP TO THE PICKS CLOSING, not just during signups: the host reads the
+	// roster out after signups close, which is exactly when a name they did
+	// not expect is noticed. This list must agree with nwiRemovePlayer in
+	// nwi_run.ash, and is pinned against it in tests/nwi_relay.test.js -- a
+	// button offering a move the server refuses is a button that does nothing
+	// and says nothing.
+	var REMOVABLE = ['signups', 'closed', 'shelf', 'picks'];
+
+	function canRemove(phase) {
+		return REMOVABLE.indexOf(phase) !== -1;
+	}
+
+	// --- What the section bars say ------------------------------------------
+	//
+	// A BAR CARRIES A NAME AND NOTHING ELSE. KoL never puts subtext in a
+	// section header, and these boxes exist to look like the game's own -- so
+	// the count, the shelf's name and anything else the section says about
+	// itself goes in the first line of the body (.nwi-box-note), not up here.
+	//
+	// IN TITLE CASE, by the rules a book title uses: every important word
+	// capitalised, the small joining ones left lower unless they open or close
+	// it. Sentence case is what anybody reaches for while writing the string,
+	// which is why it is worth stating -- nobody arrives at title case by
+	// accident. Pinned in tests/nwi_relay.test.js.
+	//
+	// "Results" is KoL's own name for the box it prints an action's outcome
+	// in, which is exactly what that box is here.
+
+	var TITLES = {
+		results: 'Results',
+		roster: 'Players',
+		shelf: 'The Prize Shelf',
+		contested: 'Nobody Gets These',
+		winners: 'Winners',
+		settings: 'Settings'
+	};
+
+	// "1 player", "2 players" -- so that no bar or note ever reads "spot(s)".
+	function countWord(n, word) {
+		return n + ' ' + word + (n === 1 ? '' : 's');
+	}
+
+	// --- The channels a host may announce in -------------------------------------
+	//
+	// WHICH PREFERENCE EACH TICK WRITES. The names are the server's:
+	// nwiChannelOn() in nwi_prefs.ash reads exactly these three, and the `set`
+	// endpoint in nwi_api.ash will store no others. So the two have to agree,
+	// and a name drifting here does not store something harmless somewhere --
+	// the endpoint refuses it, the tick does nothing, and nothing says why.
+	// Pinned in tests/nwi_relay.test.js for that reason.
+	//
+	// AN ARRAY, IN nwiChannelOrder()'S ORDER, not an object: the order is a
+	// decision rather than a layout. The first channel ticked on is where the
+	// game is played and gets the "PM to join" wording while the rest point
+	// back at it, so the order the host reads the ticks in is the order that
+	// chooses it.
+	// --- A repaint must not eat what is being typed ------------------------------
+	//
+	// The page repaints every three seconds, and a repaint REPLACES the
+	// element the host is typing into: the half-typed text goes back to the
+	// server's value and the focus goes with it. A shelf name longer than the
+	// gap between two polls therefore could not be typed at all.
+	//
+	// The ticks never showed this and could not: a click's `change` fires
+	// before the next poll, so the value is saved and the repaint draws it
+	// back. A text field's `change` fires on BLUR, which never arrives,
+	// because the field it would have blurred is already gone. Measured in
+	// the relay browser -- focus a field, set it half-way, wait five seconds,
+	// and it is back to the old value with nothing focused.
+	//
+	// SO A REGION HOLDING A FOCUSED TEXT FIELD IS LEFT ALONE until the host
+	// is done with it. The stale values in it are the ones they are editing,
+	// which is the point.
+	//
+	// NOT ANY FOCUS, which would be the easy over-correction and a worse bug:
+	// pressing "Open signups" leaves the focus on that button, and freezing
+	// the moves row on a focused BUTTON would stop the page ever showing the
+	// stage it just moved to. A checkbox is excluded for the same reason it
+	// never had the problem.
+	//
+	// `at` is a parameter rather than document.activeElement read inside, so
+	// the rule is a function of its arguments and tests/nwi_relay.test.js can
+	// put a fake either side of it.
+	function typingIn(node, at) {
+		if (!node || !at || !node.contains(at)) return false;
+		var tag = (at.tagName || '').toUpperCase();
+		if (tag !== 'INPUT' && tag !== 'TEXTAREA') return false;
+		var type = (at.type || 'text').toLowerCase();
+		return type !== 'checkbox' && type !== 'radio'
+			&& type !== 'button' && type !== 'submit';
+	}
+
+	var CHANNELS = [
+		{channel: 'talkie', pref: 'nwiSayInTalkie'},
+		{channel: 'clan', pref: 'nwiSayInClan'},
+		{channel: 'games', pref: 'nwiSayInGames'}
+	];
+
+	// WHERE THE GAME IS PLAYED is one preference holding a channel's name, not
+	// a tick a channel. There is exactly one of them, which is what a radio
+	// means and what the old "first channel ticked on" rule could only imply.
+	var PLAY_IN_PREF = 'nwiPlayIn';
+
+	// --- How long is left ----------------------------------------------------
+	//
+	// Signups count down to a time the host chose when they opened. It is not
+	// a deadline -- nothing closes itself -- so once it passes this says so
+	// rather than going negative.
+
+	function countdown(closeAt, now) {
+		if (!closeAt) return '';
+		var left = closeAt - now;
+		if (left <= 0) return 'past time';
+		var mins = Math.floor(left / 60);
+		var secs = left % 60;
+		if (mins >= 60) {
+			return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm left';
+		}
+		return mins + 'm ' + (secs < 10 ? '0' : '') + secs + 's left';
+	}
+
+	// Which warning the server says is due, in words. -1 is the final one,
+	// which is the ladder's floor rather than a number of minutes.
+	function warningLabel(due) {
+		if (!due) return '';
+		if (due < 0) return 'Final warning is due';
+		return due + ' minute warning is due';
+	}
+
+	if (typeof module !== 'undefined' && module.exports) {
+		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
+			countWord: countWord, REMOVABLE: REMOVABLE, canRemove: canRemove,
+			countdown: countdown, warningLabel: warningLabel,
+			CHANNELS: CHANNELS, typingIn: typingIn,
+			PLAY_IN_PREF: PLAY_IN_PREF };
+	}
+	if (typeof document === 'undefined') return;
+
+	// --- Talking to the endpoint ----------------------------------------------
+
+	// A MOVE IS NOT A POLL, and conflating them lost button presses. The first
+	// version had one `busy` flag for both, so a press that landed while the
+	// three-second poll was in flight was silently dropped -- the host pressed
+	// Kick, nothing happened, and nothing said why. Measured in the relay
+	// browser, not reasoned about.
+	//
+	// So: a poll stands aside for a move, a move never stands aside for a
+	// poll, and a poll answer that arrives after a move has started is thrown
+	// away rather than painted over the move's own result.
+	var moving = false;
+	var polling = false;
+	var timer = null;
+
+	function ask(what, arg, value, then) {
+		var url = '/nwi_api.ash?pwd=' + encodeURIComponent(root.nwiPwd);
+		if (what) url += '&do=' + encodeURIComponent(what);
+		if (arg !== undefined && arg !== null && arg !== '') {
+			url += '&arg=' + encodeURIComponent(arg);
+		}
+		if (value !== undefined && value !== null) {
+			url += '&value=' + encodeURIComponent(value);
+		}
+		var req = new XMLHttpRequest();
+		req.open('GET', url, true);
+		req.onreadystatechange = function () {
+			if (req.readyState !== 4) return;
+			var answer;
+			try {
+				answer = JSON.parse(req.responseText);
+			} catch (e) {
+				// KoLmafia serves a relay script that will not compile as an
+				// empty response, so this is the shape a broken install takes.
+				answer = { ok: false, error: 'The script did not answer. Is it installed?' };
+			}
+			then(answer);
+		};
+		req.send();
+	}
+
+	function poll() {
+		if (moving || polling) return;
+		polling = true;
+		ask('', null, null, function (answer) {
+			polling = false;
+			// A move started while this was in the air: its answer is the
+			// newer one, and this would paint over it.
+			if (moving) return;
+			draw(answer);
+		});
+	}
+
+	// WHAT IT IS WAITING FOR. Some moves are slow for honest reasons and a
+	// relay script holds the page while it runs: reading the shelf answers
+	// every pick that arrived early, one paced PM each, and reading the
+	// winners out takes an item out of the Display Case and mails it per
+	// winner. A dozen held picks is half a minute of "working…", during which
+	// no poll runs, no button works and the console looks dead.
+	var BUSY = {
+		shelf: 'reading the shelf and answering early picks…',
+		picks: 'reading the roster and opening the picks…',
+		winners: 'reading the winners out and sending the prizes…',
+		send: 'sending the prize…',
+		kick: 'kicking, and opening their spots…'
+	};
+
+	function move(what, arg) {
+		if (moving) return;
+		moving = true;
+		setStatus(BUSY[what] || 'working…');
+		ask(what, arg, null, function (answer) {
+			moving = false;
+			draw(answer);
+		});
+	}
+
+	// A move carrying a value as well as a name: the roster's "in game" tick
+	// and its nickname box. move() takes one move name and setPref() takes a
+	// preference; a row needs to say which player AND what it now reads.
+	// IT WAITS RATHER THAN DROPPING IT. move() refuses a press while something
+	// is in flight and that is right for a stage move: pressing Close twice
+	// must not close twice. A row edit and a setting are not like that. The
+	// value is already typed, the host has looked away, and onTheClock() can
+	// start a `warn` on any three-second poll -- so a nickname that blurred at
+	// the wrong moment used to go nowhere, with the next repaint putting the
+	// old one back and nothing anywhere saying why. The same shape as the
+	// announcement queue, for the same reason.
+	//
+	// It gives up after ten seconds rather than retrying for ever, and says so.
+	function rowMove(what, arg, value, tries) {
+		var left = tries === undefined ? 40 : tries;
+		if (moving) {
+			if (left <= 0) { setStatus('busy -- that change was not saved'); return; }
+			setTimeout(function () { rowMove(what, arg, value, left - 1); }, 250);
+			return;
+		}
+		moving = true;
+		ask(what, arg, value, function (answer) {
+			moving = false;
+			draw(answer);
+		});
+	}
+
+	// A setting is a move too -- it carries a name and a value rather than one
+	// move name, which is the only reason it does not go through move().
+	function setPref(name, value) {
+		rowMove('set', name, value);
+	}
+
+	// --- Drawing ----------------------------------------------------------------
+
+	function el(tag, cls, text) {
+		var node = document.createElement(tag);
+		if (cls) node.className = cls;
+		if (text !== undefined) node.textContent = text;
+		return node;
+	}
+
+	function setStatus(text) {
+		var at = document.getElementById('nwi-stage');
+		if (at) at.textContent = text;
+	}
+
+	// --- A section box -------------------------------------------------------
+	//
+	// KoL's blue bar over a blue-bordered body, as a <details> so that tapping
+	// the bar folds the section -- see nwi_relay.css for the markup it is
+	// imitating and why it is not a table.
+	//
+	// WHICH SECTIONS ARE FOLDED IS REMEMBERED HERE, and it has to be: this
+	// page redraws its whole body every three seconds, so a section the host
+	// folded would unfold itself on the next poll and the folding would be
+	// useless. Kept by title, in memory only -- reopening the page opens
+	// everything again, which is the right default for a console whose point
+	// is to show the state of a game.
+	var folded = {};
+
+	function box(into, title, cls) {
+		var outer = el('details', 'nwi-box' + (cls ? ' ' + cls : ''));
+		outer.open = !folded[title];
+		outer.appendChild(el('summary', null, title));
+		outer.addEventListener('toggle', function () {
+			folded[title] = !outer.open;
+		});
+		var body = el('div', 'nwi-box-body');
+		outer.appendChild(body);
+		into.appendChild(outer);
+		return body;
+	}
+
+	// The line a section says about itself, first thing in its body.
+	function note(into, text, cls) {
+		into.appendChild(el('p', cls || 'nwi-box-note', text));
+	}
+
+	function button(label, onClick, cls) {
+		var b = el('button', 'nwi-btn' + (cls ? ' ' + cls : ''), label);
+		b.onclick = onClick;
+		return b;
+	}
+
+	function drawMoves(into, s) {
+		var stage = stageOf(s.phase);
+
+		stage.moves.forEach(function (m) {
+			var label = m.label;
+			// The warning's own label says which one, since "send the warning
+			// that is due" is not an answer to "which warning".
+			if (m.to === 'warn') {
+				var which = warningLabel(s.warningDue);
+				if (!which) return;          // none due: no button at all
+				label = which;
+			}
+			into.appendChild(button(label, function () { move(m.to); },
+				m.warn ? 'nwi-careful' : ''));
+		});
+
+		var out = stage.out;
+		if (out) {
+			var arg = null;
+			if (out.arg === 'minutes') {
+				// Prefilled from nwiSignupMinutes, the host's usual. Typing
+				// over it changes THIS game only -- the setting is in the
+				// Settings box, where changing it changes every game after.
+				// `mins`, not `box`: a var named box here shadows the
+				// box() section builder for the whole of drawMoves, since
+				// declarations hoist. Harmless only until somebody calls it.
+				var mins = el('input', 'nwi-minutes');
+				mins.type = 'number';
+				mins.value = String(s.signupMinutes || 30);
+				mins.min = '1';
+				mins.id = 'nwi-open-minutes';
+				into.appendChild(el('span', 'nwi-label', 'signups open for'));
+				into.appendChild(mins);
+				into.appendChild(el('span', 'nwi-label', 'minutes'));
+			}
+			into.appendChild(button(out.label, function () {
+				var mins = document.getElementById('nwi-open-minutes');
+				move(out.to, mins ? mins.value : arg);
+			}, 'nwi-next'));
+		}
+
+		if (s.phase !== 'idle' && s.phase !== 'done') {
+			into.appendChild(button('Abandon', function () {
+				if (window.confirm('Abandon this game? Nothing is sent and nothing is undone.')) {
+					move('abort');
+				}
+			}, 'nwi-careful nwi-quiet'));
+		}
+	}
+
+	function drawRoster(into, s) {
+		var body = box(into, TITLES.roster);
+		note(body, countWord(s.players, 'player')
+			+ (s.openSpots ? ', ' + countWord(s.openSpots, 'spot') + ' open' : '')
+			+ (s.cap ? ' of ' + s.cap : ''));
+		// BOTH NUMBERS, during the picks. "6 still to pick" is not a reason to
+		// nudge anybody and "2 quiet" does not say how much of the game is
+		// waiting -- the host decides on the sentence, not on either half.
+		if (s.phase === 'picks') {
+			var waiting = (s.missing || []).length;
+			var quiet = (s.idle || []).length;
+			note(body, waiting === 0
+				? 'Everybody has picked.'
+				: waiting + ' still to pick, ' + quiet + ' quiet for '
+					+ countWord(s.nudgeAfter, 'minute') + '.',
+				quiet ? 'nwi-warnline' : 'nwi-box-note');
+		}
+		// TURNED AWAY BY THE CAP, and said to nobody. The script deliberately
+		// sends them nothing, because how a "sorry, we are full" is put is the
+		// host's to write -- so the host has to be told it happened. Drawn
+		// above the roster because it is about people who are not in it.
+		if ((s.turnedAway || []).length) {
+			note(body, countWord(s.turnedAway.length, 'player')
+				+ ' turned away by the cap, and told nothing: '
+				+ s.turnedAway.join(', '), 'nwi-warnline');
+		}
+
+		if (!s.roster.length) {
+			note(body, 'Nobody yet.', 'nwi-quiet');
+			return;
+		}
+		var removable = canRemove(s.phase);
+		var table = el('table', 'nwi-table');
+		s.roster.forEach(function (p) {
+			var gone = p.state === 'kicked' || p.state === 'removed';
+			var tr = el('tr', gone ? 'nwi-out' : '');
+			// THEIR NAME, AND WHAT THE HOST CALLS THEM. The host reads nicknames
+			// out, never KoL names -- forty full names do not fit in two
+			// messages and nobody recognises themselves in one anyway -- so
+			// the box here is what every line will say. It outlives the game.
+			var who = el('td', 'nwi-name');
+			who.appendChild(el('span', null, p.name));
+			var nick = el('input', 'nwi-nick');
+			nick.value = p.nick || '';
+			nick.placeholder = 'nickname';
+			nick.onchange = function () {
+				rowMove('nick', p.name, nick.value);
+			};
+			who.appendChild(nick);
+			tr.appendChild(who);
+
+			// THE MIDDLE COLUMN IS THEIR OWN WORDS until there is a pick to
+			// put there, and that is the whole reason this column is wide.
+			// Nothing a player writes is thrown away -- there is no keyword
+			// for a signup and none for a pick -- so what the host reads here
+			// is, in order: the message that entered them, then anything the
+			// matcher could not read, then the pick it could.
+			var what = el('td', 'nwi-pick');
+			if (gone) {
+				what.textContent = p.state;
+				what.className = 'nwi-pick nwi-quiet';
+			} else if (p.held) {
+				// Unread: sent before the shelf was up, or the shelf could not
+				// find it. Shown as they wrote it, because that is the only
+				// thing anybody can act on -- and the host reads it better
+				// than the matcher does.
+				what.textContent = '“' + p.pick + '”';
+				what.className = 'nwi-pick nwi-held';
+			} else if (p.pick) {
+				what.textContent = p.pick;
+			} else if (p.said) {
+				// What they PM'd to join. Quiet, because it is not a pick and
+				// must not read as one -- but it is the only thing that says
+				// whether this name belongs in the game at all.
+				what.textContent = '“' + p.said + '”';
+				what.className = 'nwi-pick nwi-words';
+			} else {
+				what.textContent = '—';
+				what.className = 'nwi-pick nwi-quiet';
+			}
+			tr.appendChild(what);
+
+			// IN THE GAME, AS A TICK. This was a Remove button behind a
+			// confirm, and the confirm was there because a removal stuck:
+			// nothing the player sent afterwards put them back. It still
+			// doesn't -- only the host can -- but the host can now, so the
+			// question the dialog asked has an answer that is one more tap
+			// away, and forty confirms a night is worse than one wrong tick
+			// that can be untapped.
+			//
+			// Drawn for a player who is already off, which is the whole point:
+			// an empty cell on their row would leave no way back.
+			var act = el('td', 'nwi-send');
+			if (removable) {
+				var inGame = el('input');
+				inGame.type = 'checkbox';
+				inGame.checked = !gone;
+				inGame.title = 'In the game. Unticked, nothing they send puts '
+					+ 'them back -- only you can.';
+				inGame.onchange = function () {
+					rowMove('ingame', p.name, inGame.checked ? 'true' : 'false');
+				};
+				act.appendChild(inGame);
+			}
+			tr.appendChild(act);
+			table.appendChild(tr);
+		});
+		body.appendChild(table);
+	}
+
+	function drawShelf(into, s) {
+		var body = box(into, TITLES.shelf);
+		// The shelf's name is KoL's own, not ours, so it is not ours to put in
+		// title case either -- which is the other reason it belongs in the
+		// note rather than on the bar.
+		note(body, '“' + s.shelfName + '” — ' + (s.shelfRead
+			? countWord(s.shelf.length, 'item')
+			: 'not read yet'));
+		if (!s.shelf.length) {
+			note(body, 'Stock the Display Case, then press Read the prize shelf.',
+				'nwi-quiet');
+			return;
+		}
+		// A PRIZE THAT CANNOT BE SENT STOPS THE PICKS, so say which one and
+		// say it here, where the host is looking at the shelf. KoL will not
+		// attach an ungiftable item to a kmail -- it sends the message empty
+		// and KoLmafia calls that success -- so a player could win it and
+		// receive nothing.
+		if ((s.unmailable || []).length) {
+			note(body, 'Take ' + (s.unmailable.length === 1 ? 'this' : 'these')
+				+ ' out of the Display Case before opening the picks — '
+				+ 'KoL will not mail ' + (s.unmailable.length === 1 ? 'it' : 'them')
+				+ ': ' + s.unmailable.join(', '), 'nwi-warnline');
+		}
+
+		// THE COUNT AGAINST THE PLAYERS, said out loud. A shelf shorter than
+		// the roster is the host's decision to make and not a mistake, but it
+		// should be one they made rather than one they discover.
+		if (s.players > s.shelf.length) {
+			note(body, countWord(s.players, 'player') + ', '
+				+ countWord(s.shelf.length, 'prize') + '.', 'nwi-warnline');
+		}
+		var table = el('table', 'nwi-table');
+		s.shelf.forEach(function (p) {
+			var tr = el('tr', p.who ? 'nwi-taken' : '');
+			tr.appendChild(el('td', 'nwi-name',
+				p.name + (p.count > 1 ? ' ×' + p.count : '')));
+			tr.appendChild(el('td', 'nwi-pick nwi-quiet', p.who || ''));
+			table.appendChild(tr);
+		});
+		body.appendChild(table);
+	}
+
+	function drawContested(into, s) {
+		if (!s.contested.length) return;
+		var body = box(into, TITLES.contested, 'nwi-story');
+		note(body, countWord(s.contested.length, 'item')
+			+ ' nobody gets — the raw material for the story.');
+		var table = el('table', 'nwi-table');
+		s.contested.forEach(function (c) {
+			var tr = el('tr');
+			tr.appendChild(el('td', 'nwi-name', c.item));
+			tr.appendChild(el('td', 'nwi-pick', c.who));
+			table.appendChild(tr);
+		});
+		body.appendChild(table);
+	}
+
+	function drawWinners(into, s) {
+		if (!s.winners.length) return;
+		var body = box(into, TITLES.winners);
+		note(body, countWord(s.winners.length, 'winner') + '.');
+		var table = el('table', 'nwi-table');
+		s.winners.forEach(function (w) {
+			var tr = el('tr');
+			tr.appendChild(el('td', 'nwi-name', w.name));
+			tr.appendChild(el('td', 'nwi-pick', w.item));
+			var act = el('td', 'nwi-send');
+			// "sending" MEANS A TRY THAT DID NOT FINISH, and it has to keep
+			// its button. nwiSendPrize() writes it before calling the send and
+			// only turns it into "ok" afterwards, because a failed send can
+			// stop the script dead -- so this state is what a host is left
+			// with when that happens, and it is the one that most needs a way
+			// to try again.
+			if (w.sent && w.sent.indexOf('ok') === 0) {
+				act.appendChild(el('span', 'nwi-quiet', 'sent'));
+			} else if (w.sent && w.sent.indexOf('dry') === 0) {
+				act.appendChild(el('span', 'nwi-quiet', 'dry run'));
+			} else if (s.phase === 'prizes') {
+				if (w.sent && w.sent.indexOf('failed') === 0) {
+					act.appendChild(el('span', 'nwi-warnline', 'failed '));
+				} else if (w.sent && w.sent.indexOf('sending') === 0) {
+					act.appendChild(el('span', 'nwi-warnline', 'did not finish '));
+				}
+				// THE LEFTOVERS. Reading the winners out sends every prize
+				// with it, so this is normally never pressed -- it is for the
+				// one whose item somebody had already taken out of the case,
+				// and for a request that stopped halfway through a long list.
+				act.appendChild(button('Send', function () {
+					move('send', w.name);
+				}));
+			} else {
+				// Past the prizes stage there is no button, so the state is
+				// all the host gets -- and "not sent" is worth more than a
+				// dash on the row of somebody who is still owed a prize.
+				act.appendChild(el('span', 'nwi-quiet', w.sent ? 'not sent' : '—'));
+			}
+			tr.appendChild(act);
+			table.appendChild(tr);
+		});
+		body.appendChild(table);
+	}
+
+	// WHAT JUST HAPPENED STAYS UNTIL SOMETHING ELSE DOES. A plain poll carries
+	// no `did`, and the page polls every three seconds -- so clearing this on
+	// every answer meant the host pressed a button, saw the exact lines that
+	// went out, and watched them disappear a moment later. In a dry run those
+	// lines are the entire output.
+	// --- Saying the channel lines ------------------------------------------------
+	//
+	// THE PAGE SAYS THEM, BECAUSE THE SCRIPT CANNOT. KoLmafia refuses
+	// submitnewchat.php from a script: RuntimeLibrary.visit_url() asks
+	// GenericRequest.shouldIgnore() first, and that ends "|| request
+	// .isChatRequest", which is true for that URL. The call returns an empty
+	// buffer and never reaches KoL -- measured on a vanilla r29485 install,
+	// five announcements counted as sent, length 0 every time, nothing in the
+	// channel, and a game played in front of people before anyone noticed.
+	//
+	// The relay browser's own chat window posts to exactly the same URL and
+	// works, because mafia sees that as a request from a browser rather than
+	// from a script. This page is in the relay browser. So nwi_chat.ash builds
+	// the grafs and hands them over in `did.say`, and this says them.
+	//
+	// ONE AT A TIME, with the host's own gap between them. KoLmafia paces
+	// outgoing chat not at all, KoL's own spam protection is the only other
+	// limit, and opening a game says a line in every channel at once.
+	//
+	// IT STOPS AT THE FIRST REFUSAL rather than working through the rest. If
+	// KoL would not take one line it will not take the next, and the useful
+	// thing to do with that is tell the host once, not five times.
+	// QUEUED, NEVER DROPPED. The first version of this returned early while a
+	// send was still running, and a send is still running for the whole of the
+	// gap AFTER its last line -- so a host pressing the next button within two
+	// seconds lost that move's announcement entirely, with nothing said in the
+	// channel and nothing on the page to say so. Measured in a real game: the
+	// roster went out, the picks line pressed straight after it did not, and
+	// the nudge a minute later did.
+	//
+	// So a new move's lines join the queue and the pump keeps going.
+	var saying = false;
+	var pending = [];
+	var pendingGap = 0;
+	var saidCount = 0;
+
+	function postGraf(graf, then) {
+		var url = '/submitnewchat.php?j=1&pwd=' + encodeURIComponent(root.nwiPwd)
+			+ '&graf=' + encodeURIComponent(graf);
+		var req = new XMLHttpRequest();
+		req.open('GET', url, true);
+		req.onreadystatechange = function () {
+			if (req.readyState !== 4) return;
+			if (req.status !== 200) { then(false, 'HTTP ' + req.status); return; }
+
+			// A 200 IS NOT EVIDENCE THAT ANYTHING WAS SAID.
+			// RelayRequest.handleChat() answers "HTTP/1.1 200 OK" whatever
+			// happened -- including when ChatSender.sendMessage() returned ""
+			// and sent nothing, which is what it does before KoLmafia's chat
+			// has become literate. Treating that as said, counting it against
+			// the daily cap and printing it as "exactly what went out" is the
+			// same fault the whole page-says-it path exists to fix.
+			var body = (req.responseText || '').replace(/^\s+|\s+$/g, '');
+			if (!body) {
+				then(false, 'KoLmafia said nothing back -- is its chat running?');
+				return;
+			}
+
+			// With j=1 the body is KoL's own JSON. A CHANNEL LINE that went out
+			// answers with an empty `output`, so words in there are KoL saying
+			// why it did not -- but A COMMAND ANSWERS WITH WORDS WHEN IT
+			// WORKS. "/kenneth 737" comes back "You understand the frequency to
+			// be 737.0.", and reading that as a refusal stopped the queue and
+			// dropped the three announcements queued behind it. Measured in a
+			// real game: the radio tuned, and nothing was ever said in it.
+			//
+			// So the test applies only to a line addressed to a channel. KoL's
+			// words are shown either way -- they are the host's to read.
+			var answer = null;
+			try { answer = JSON.parse(body); } catch (e) { answer = null; }
+			var output = answer && answer.output
+				? String(answer.output).replace(/<[^>]*>/g, '') : '';
+			var toChannel = /^\/(talkie|clan|games|haiku|trade|newbie)\s/i.test(graf);
+			then(!(output && toChannel), output);
+		};
+		req.send(null);
+	}
+
+	// Counted on the way back, never on the way out: the reason this whole
+	// path exists is that the old one counted first and was wrong.
+	function reportSaid() {
+		if (saidCount <= 0) return;
+		var n = saidCount;
+		saidCount = 0;
+		ask('sent', String(n), null, function () {});
+	}
+
+	function sayNext() {
+		if (!pending.length) {
+			saying = false;
+			reportSaid();
+			return;
+		}
+		var graf = pending.shift();
+		postGraf(graf, function (ok, why) {
+			// Looked up per line rather than held: every move rebuilds the
+			// Results box, so a handle taken when the queue started would be
+			// pointing at a box that is no longer on the page.
+			var into = document.querySelector('#nwi-said .nwi-box-body');
+			if (into) {
+				if (ok) into.appendChild(el('pre', 'nwi-line', graf));
+				else into.appendChild(el('p', 'nwi-warnline',
+					'not said: ' + graf + (why ? ' — ' + why : '')));
+			}
+			if (!ok) {
+				// Stops, and drops what is queued behind it: if KoL would not
+				// take this line it will not take the next, and five copies of
+				// one refusal are no more use than one.
+				pending = [];
+				saying = false;
+				reportSaid();
+				return;
+			}
+			saidCount = saidCount + 1;
+			setTimeout(sayNext, pendingGap);
+		});
+	}
+
+	function sayThem(answer) {
+		if (!answer || !answer.did) return;
+		var lines = answer.did.say || [];
+		if (!lines.length) return;
+
+		pendingGap = Math.max(0, Number(answer.sendGap) || 0) * 1000;
+		for (var i = 0; i < lines.length; i++) pending.push(lines[i]);
+		if (saying) return;
+		saying = true;
+		sayNext();
+	}
+
+	// --- The clock ----------------------------------------------------------------
+	//
+	// NOTHING USED TO ADVANCE ON ITS OWN. That was deliberate and it is gone:
+	// a thirty minute signup was five button presses, none of which asked the
+	// host to decide anything.
+	//
+	// IT LIVES ON THE PAGE BECAUSE THE PAGE IS THE ONLY THING THAT CAN SPEAK.
+	// mafia refuses submitnewchat.php from a script, so a warning sent by the
+	// ASH side would advance the game and say nothing -- see sayThem(). The
+	// cost is real and worth writing down: with no page open, a game does not
+	// advance at all. It sits in signups until somebody opens one.
+	//
+	// WHICH IS WHY THIS ASKS WHETHER A THING IS DUE, never whether three
+	// seconds have passed. A page opened ten minutes late fires at once; a
+	// backgrounded tab, which browsers throttle to about a poll a minute, fires
+	// late rather than never. nwiWarningDue() answers the smallest rung still
+	// true and sending it marks the larger ones as said, so catching up is one
+	// line and not five.
+	//
+	// Two consoles open at once are safe without anything here: a second
+	// warning is refused by nwiWarned() and a second close by the phase.
+	function onTheClock(answer) {
+		if (answer.phase !== 'signups') return;
+		// Something of ours is already in flight, or lines are still going out.
+		// Not a guard against duplicates -- the server has those -- but against
+		// a move and its own announcement overlapping.
+		if (moving || saying) return;
+
+		// A warning first, always: it says the game is open, which is true
+		// whether or not anyone pressed anything, and it is not behind a tick.
+		if (answer.warningDue) { move('warn'); return; }
+
+		if (!answer.autoClose) return;
+		if (answer.closeAt && answer.now >= answer.closeAt) move('close');
+	}
+
+	function drawSaid(s) {
+		if (!s.did) return;
+		var at = document.getElementById('nwi-said');
+		at.innerHTML = '';
+		// KoL's own "Results:" box, which is what this is: the outcome of the
+		// thing just pressed.
+		var body = box(at, TITLES.results);
+		// BOTH, WHEN THERE ARE BOTH. A move can half-succeed now -- the
+		// winners went out and one prize would not send -- and an `else if`
+		// showed whichever half came first and hid the other. The note says
+		// what happened and the warning says what did not.
+		if (s.did.note) body.appendChild(el('p', 'nwi-note', s.did.note));
+		if (s.did.why) body.appendChild(el('p', 'nwi-warnline', s.did.why));
+		// EXACTLY WHAT WENT OUT, not a tick. The host is the one whose name is
+		// on these lines, and in a dry run it is the only way to read them.
+		(s.did.said || []).forEach(function (line) {
+			body.appendChild(el('pre', 'nwi-line', line));
+		});
+	}
+
+	function drawSettings(s) {
+		var at = document.getElementById('nwi-settings');
+		// Every setting here that is not a tick is a text field, so this is
+		// the box the three-second repaint used to make unusable. See
+		// typingIn().
+		if (typingIn(at, document.activeElement)) return;
+		at.innerHTML = '';
+		// Folded by default: it is the one section a host opens on purpose
+		// rather than reads, and it is at the bottom of a long page.
+		if (!(TITLES.settings in folded)) folded[TITLES.settings] = true;
+		var body = box(at, TITLES.settings);
+
+		var dry = el('label', 'nwi-setting');
+		var tick = el('input');
+		tick.type = 'checkbox';
+		tick.checked = !!s.dryRun;
+		// Not move(), which takes one move name: `set` carries a setting and a
+		// value, so this calls the endpoint directly.
+		tick.onchange = function () {
+			setPref('nwiDryRun', tick.checked ? 'true' : 'false');
+		};
+		dry.appendChild(tick);
+		dry.appendChild(el('span', null, ' Dry run — print every line instead of saying it'));
+		body.appendChild(dry);
+
+		// WHERE IT IS SAID. A TABLE, because there are two different questions
+		// about each channel and a tick can only answer one of them:
+		//
+		//   announce -- does this channel hear the game open, the warnings and
+		//               the close;
+		//   play in  -- is this where the game actually IS, which is the roster,
+		//               the pick instruction, the nudges, the kicks and the
+		//               winners, and there is exactly one of them.
+		//
+		// That second one used to be "whichever channel is ticked first", which
+		// decided where a host's game happened with nothing on the page saying
+		// so. A radio says it.
+		//
+		// The play-in row's tick is drawn on and disabled: that channel is
+		// announced to whether or not it is ticked, because the game is there.
+		// See nwiAnnounce() in nwi_chat.ash, which has the same rule.
+		var on = s.channels || {};
+		var channels = el('table', 'nwi-channels');
+		var head = el('tr');
+		head.appendChild(el('th', null, 'channel'));
+		head.appendChild(el('th', null, 'announce'));
+		head.appendChild(el('th', null, 'play in'));
+		channels.appendChild(head);
+
+		CHANNELS.forEach(function (row) {
+			var home = s.playIn === row.channel;
+			var tr = el('tr');
+
+			var name = el('td', 'nwi-channel-name');
+			name.appendChild(el('span', null, '/' + row.channel));
+			// The frequency is /talkie's and nowhere else's, so it sits on that
+			// row rather than as a setting of its own further down the box.
+			// KoL's /talkie is a radio and this is which station.
+			if (row.channel === 'talkie') {
+				var freq = el('input', 'nwi-freq');
+				freq.value = s.talkieFrequency || '';
+				freq.onchange = function () {
+					setPref('nwiTalkieFrequency', freq.value);
+				};
+				name.appendChild(freq);
+			}
+			tr.appendChild(name);
+
+			var says = el('td');
+			var mark = el('input');
+			mark.type = 'checkbox';
+			mark.checked = home || !!on[row.channel];
+			mark.disabled = home;
+			if (home) {
+				mark.title = 'The game is played here, so it is always announced here.';
+			}
+			mark.onchange = function () {
+				setPref(row.pref, mark.checked ? 'true' : 'false');
+			};
+			says.appendChild(mark);
+			tr.appendChild(says);
+
+			var plays = el('td');
+			var radio = el('input');
+			radio.type = 'radio';
+			radio.name = 'nwi-play-in';
+			radio.checked = home;
+			radio.onchange = function () {
+				if (radio.checked) setPref(PLAY_IN_PREF, row.channel);
+			};
+			plays.appendChild(radio);
+			tr.appendChild(plays);
+
+			channels.appendChild(tr);
+		});
+		body.appendChild(channels);
+
+		var auto = el('label', 'nwi-setting');
+		var autoTick = el('input');
+		autoTick.type = 'checkbox';
+		autoTick.checked = !!s.autoClose;
+		autoTick.onchange = function () {
+			setPref('nwiAutoClose', autoTick.checked ? 'true' : 'false');
+		};
+		auto.appendChild(autoTick);
+		auto.appendChild(el('span', null, ' Close signups on their own when the time is up'));
+		body.appendChild(auto);
+
+		[['nwiShelfName', 'Display Case shelf', s.shelfName],
+		 ['nwiPlayerCap', 'Player cap (0 = unlimited)', String(s.cap)],
+		 ['nwiSignupMinutes', 'Signups run for (minutes)', String(s.signupMinutes)],
+		 ['nwiAnnounceEvery', 'Say it again every (minutes, 0 = only the final)',
+			String(s.announceEvery)],
+		 ['nwiNudgeAfterMinutes', 'Quiet before a nudge (minutes, 0 = at once)',
+			String(s.nudgeAfter)],
+		 ['nwiTypoMax', 'Letters a pick may be wrong (0 = exact only)', String(s.typoMax)],
+		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)]
+		].forEach(function (row) {
+			var wrap = el('label', 'nwi-setting');
+			wrap.appendChild(el('span', 'nwi-label', row[1]));
+			var field = el('input', 'nwi-text');
+			field.value = row[2];
+			field.onchange = function () {
+				setPref(row[0], field.value);
+			};
+			wrap.appendChild(field);
+			body.appendChild(wrap);
+		});
+
+		// WITHOUT A CEILING WHEN THERE IS NO CEILING. "0 of 0" reads as a cap
+		// of none rather than as no cap at all, and the count on its own is
+		// still worth showing -- knowing how much has been said is useful
+		// without a number that stops the game.
+		body.appendChild(el('p', 'nwi-quiet', s.sendCap > 0
+			? 'Said today: ' + s.sentToday + ' of ' + s.sendCap
+			: 'Said today: ' + s.sentToday));
+	}
+
+	function draw(answer) {
+		if (!answer || !answer.ok) {
+			setStatus(answer && answer.error ? answer.error : 'no answer');
+			return;
+		}
+		var stage = stageOf(answer.phase);
+		var head = stage.title;
+		if (answer.phase === 'signups') {
+			var left = countdown(answer.closeAt, answer.now);
+			if (left) head += ' — ' + left;
+		}
+		setStatus(head);
+
+		var dry = document.getElementById('nwi-dry');
+		dry.textContent = answer.dryRun ? 'DRY RUN' : '';
+		dry.className = answer.dryRun ? 'nwi-dry-on' : '';
+
+		// The minutes box lives in here, and it is the field a host types in
+		// immediately before pressing the button beside it. See typingIn().
+		var moves = document.getElementById('nwi-moves');
+		if (!typingIn(moves, document.activeElement)) {
+			moves.innerHTML = '';
+			drawMoves(moves, answer);
+		}
+
+		drawSaid(answer);
+		// After the Results box exists, so the lines land inside it as they go.
+		sayThem(answer);
+		onTheClock(answer);
+
+		// THE THIRD REGION THAT HOLDS A TEXT BOX, since the roster grew a
+		// nickname a row. Without this, typing one would be thrown away by the
+		// next three-second repaint along with the focus -- which is exactly
+		// the bug that made the settings box unusable. See typingIn().
+		var body = document.getElementById('nwi-body');
+		if (!typingIn(body, document.activeElement)) {
+			body.innerHTML = '';
+			if (answer.phase !== 'idle') {
+				drawRoster(body, answer);
+				drawShelf(body, answer);
+				drawContested(body, answer);
+				drawWinners(body, answer);
+			}
+		}
+		drawSettings(answer);
+	}
+
+	function start() {
+		poll();
+		// Every three seconds. A game moves at the speed people type, and the
+		// endpoint reads one small file.
+		timer = setInterval(poll, 3000);
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', start);
+	} else {
+		start();
+	}
+}(typeof window !== 'undefined' ? window : this));

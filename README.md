@@ -1,0 +1,233 @@
+# nwi
+
+Hosting **Nobody Wants It** in the Kingdom of Loathing, from KoLmafia.
+
+[NWI](https://wiki.kingdomofloathing.com/Games_Rules#Nobody_Wants_It_(NWI)) is a
+game you host. You put a shelf of prizes in your Display Case, open signups in
+chat, and everyone who joins PMs you the name of one item from the shelf.
+**Anything exactly one person asked for, that person gets. Anything two or more
+asked for, nobody gets.** Then you tell everyone what happened, usually as a
+story, and send the prizes.
+
+The story is the reason people turn up, and nothing here writes it. What this
+does is the bookkeeping either side of it: announcing, taking the signups,
+reading the picks, working out who won what, and sending it.
+
+## What it does
+
+**Announces**, on your ladder. `Signups for Nobody Wants It are now OPEN. PM to
+join.` in `/talkie`, and a signpost pointing at it in `/games` and `/clan`, then
+the same again at 25, 20, 15, 10 and 5 minutes and a final warning. Every line
+is a setting, so they are your words and not this script's.
+
+**Takes the signups.** Any PM while signups are open is somebody joining —
+there is no keyword to get wrong — and each one gets a `Confirmed` back.
+
+**Shows you what everybody wrote,** beside their name, and gives you a
+**Remove** button. That is the other half of having no keyword: a PM about a
+mall price enters somebody too, and you are the one who can tell. A removal
+says nothing to them and sticks — nothing they send afterwards puts them back.
+
+**Reads the picks**, against your Display Case shelf and nothing else, and says
+each one back as it understood it. It copes with how people actually type:
+`earthenwaer muffin tin`, `hodgmans blanket`, `apriling band helmet`,
+`fudge sporks`. When it cannot tell, it says so and names the nearest one or two
+rather than guessing — a guess between two prizes costs somebody theirs. What
+it could not read is kept and shown to you in their own words, because you read
+them better than it does.
+
+**Works out the game.** Who won what, and — the half you need for the story —
+who collided with whom on which item.
+
+**Sends the prizes.** Reading the winners out sends every prize with it, so the
+announcement and the handing-out are one press — the list it sends to is the
+tally it just read aloud. It takes each item out of the Display Case first, and
+falls back to a gift box when the winner is in Hardcore or Ronin, which is most
+of them. A winner it could not send to keeps a button of their own, and pressing
+the announcement again picks up whatever is left: nothing is ever sent twice.
+
+## What it does not do
+
+It does not write the reveal. It does not decide when anything happens: **every
+step from one stage to the next is yours**, because you are the one who knows
+whether the shelf is stocked, whether the stragglers have had long enough, and
+whether the story is ready. The only thing on a clock is the warning ladder, and
+it stays inside signups.
+
+## Installing
+
+In KoLmafia's gCLI:
+
+```
+git checkout https://github.com/ivanlei/cowl-mafia-nwi
+set chatbotScript = nwi_chatbot.ash
+```
+
+That is all it needs: no other script, no library, no build step. KoLmafia has
+exactly one chatbot slot, so if you already run a chatbot script, add one line
+to that one instead — see `docs/chatbot.md`.
+
+Then **Scripts → Nobody Wants It** in the relay browser, or `nwi` in the gCLI.
+
+## Before your first game
+
+It starts in **dry run**: every line it would say is printed instead of sent.
+Play a game through against yourself that way and read what comes out. When you
+are happy:
+
+```
+set nwiDryRun = false
+```
+
+## Settings
+
+All of them are KoLmafia preferences, all prefixed `nwi`, so `get nwi` in the
+gCLI lists them and the console page edits the ones you change often.
+
+| | |
+|---|---|
+| `nwiShelfName` | the Display Case shelf the prizes are on (default `NWI`) |
+| `nwiPlayerCap` | `0` for unlimited, or a fixed number |
+| `nwiNicknames` | what the host calls people, `name=nick` separated by `\|`, set from the box beside each name on the roster. Every line the script says uses the nickname; it still PMs the real name. They outlive the game. |
+| `nwiPlayIn` | where the game is played: `talkie`, `clan` or `games` (default `talkie`). That channel hears everything — the roster, the pick instruction, nudges, kicks and the winners — and it is announced to whether or not its own tick is on. |
+| `nwiSayInTalkie`, `nwiSayInClan`, `nwiSayInGames` | whether each of the others hears the game **open, warn and close**, all on by default. They never hear the rest, which is no use to somebody reading a signpost. To run a game saying nothing in public, use `nwiDryRun` — there is always a channel the game is in. |
+| `nwiTalkieFrequency` | the number the other channels point people at (default `42`) |
+| `nwiAnnounceEvery` | how often to say it again while signups run, in minutes (default `5`). The rungs are worked out from the signup window: 30 and 5 gives 25, 20, 15, 10, 5, and 3 and 1 gives 2, 1. `0` leaves only the final warning. |
+| `nwiAutoClose` | whether the page closes signups itself when the time is up (default on). The warnings are not optional and always go. |
+| `nwiDryRun` | print instead of sending |
+| `nwiSendGapSeconds` | how far apart anything it says goes out |
+| `nwiDailySendCap` | a ceiling on how much it may say in a KoL day. **`0`, no ceiling**, which is the default: reaching one mid-game means a nudge that says nothing or a roster that stops half way. The pacing below is the guard that does the real work. |
+| `nwiShelfCommand` | what a player types to be sent the prize list (default `!shelf`) |
+| `nwiSay…` | every line it says, in your words |
+
+## Checking without a game
+
+Two commands read the Display Case as it is right now, record nothing, and need
+no game open — so they can be used the hour before one, or in the middle of one
+without touching it.
+
+```
+nwi shelfmail nwiPlayerTrowel  kmail that player the prize list
+nwi testpick turtle pheromone  what a player typing that would be told
+```
+
+`shelfmail` sends exactly what `!shelf` sends during a game: the same sentence,
+the same splitting across kmails if the list is long. `testpick` is the pick
+path with the writing taken out — it runs the real matcher against the real
+shelf and prints the reply, including which way it matched (exact, alias,
+substring or typo) and, when it refuses, the "did you mean" list the player
+would get. That is the cheap way to find out that two prizes on the shelf are
+indistinguishable before forty people are typing.
+
+## Looking back
+
+```
+nwi results                 the last ten games, newest first
+nwi results spile           only games that match
+nwi results all spile       every one of them
+```
+
+The filter is one box over four things — the date, a player's KoL name, what
+you call them now, and any item anybody picked — so you can type whichever of
+those you happen to remember. Both spellings of a date work, `20261128` and
+`2026-11-28`.
+
+```
+2026-11-28 09:43  --  6 players, 3 won, 1 contested, 2 unwanted
+    won      Spile           Hodgman's imaginary hamster
+    won      Tenon           peace turkey outline
+    nobody   Dowel, Gudgeon  plover's egg
+    unwanted                 earthenware muffin tin
+    unwanted                 Tales from the Fireside
+    no pick  Coping
+```
+
+`nobody` and `unwanted` are different things, and in a game called Nobody
+Wants It both are worth keeping: `nobody` is a prize two people asked for, so
+neither gets it, and `unwanted` is one nobody asked for at all. Searching by
+item finds either — especially the second, which is the one that sat there all
+evening.
+
+Nothing new is recorded to make this work: a game has always been one
+append-only file holding every pick, and nothing deletes it. What was missing
+was a way to find them, because **ASH cannot list a directory** — so
+`data/nwi_games.txt` is an index of ids, appended as each game opens, and a
+game is read back by folding its own record with the same functions the live
+game uses. The winners are `nwiTally()`'s, not a second opinion.
+
+Nicknames are read as they are *now*, so renaming somebody finds their old
+games under the new name.
+
+## A note on what it does to chat
+
+**A script cannot talk in a channel at all, and this one does not try.**
+KoLmafia refuses the URL outright: `RuntimeLibrary.visit_url()` asks
+`GenericRequest.shouldIgnore()` first, and that ends
+
+```java
+// Disallow anything to do with chat
+|| request.isChatRequest;
+```
+
+which is true for `submitnewchat.php`. The call returns an empty buffer and
+never reaches KoL — measured on a vanilla r29485 install, where five
+announcements were counted as sent, came back length 0 every time, and nothing
+appeared in the channel. There is no flag to turn that off. (`chat_clan()` and
+`chat_macro()` do reach KoL, but a channel message through them trips
+`ChatSender`'s one-way latch and silences the script for the rest of the
+session after a single line.)
+
+**So the page says them, not the script.** The NWI page runs in the relay
+browser, and mafia sees a request from there as a request from a browser rather
+than from a script — the same path the chat window itself uses. `nwi_chat.ash`
+builds the lines, hands them over in the move's `say` list, and
+`nwi_relay.js` posts them one at a time with your gap between them, then
+reports back how many actually went out so the day's tally counts what
+happened rather than what was attempted.
+
+Two consequences worth knowing:
+
+- **A game is run from the page.** `nwi` in the gCLI can still move a game
+  along, but nothing it does will be said in a channel, because there is no
+  browser in a gCLI command. It prints those lines instead so you can see what
+  went unsaid.
+- **Private messages are unaffected.** `chat_private()` was never restricted,
+  so signups, confirmations, nudges and rejections are all sent by the script
+  itself, including from the chatbot handler where no page is involved.
+
+The guard the latch provided is still this script's job, and it is **the
+minimum gap between lines** -- a runaway is a burst, and two seconds a line is
+not a burst whatever the total -- together with a dry-run mode that is on until
+you turn it off. There is a daily ceiling available too, `nwiDailySendCap`, but
+it is off by default: one that fires mid-game stops a nudge or cuts a roster in
+half, which is worse than what it prevents.
+
+## Development
+
+```
+tools/dev-install.sh [<root>]   # copy this repo into a KoLmafia install
+python3 .github/check.py        # before every commit
+call tests/<name>.test.ash      # inside KoLmafia
+node tests/<name>.test.js
+```
+
+`tools/dev-install.sh` is for the machine this is written on, where there is no
+`git checkout` to update. It **copies**, and the reason is worth knowing before
+reaching for a symlink: `RelayRequest.sendLocalFile()` canonicalises the file
+and the relay directory and 404s anything whose real path falls outside, which
+a symlink always does. That hits `.css` and `.js`, which are fetched over HTTP,
+and spares `.ash`, which the script runner loads another way — so the console
+comes up unstyled with a dead panel and nothing in any log saying why. Copies
+go stale instead, which is why the script is one command: run it after every
+edit, before testing.
+
+`.github/check.py` is the gate. The failure it exists for is that **a relay
+script which will not compile is served as a one-byte 404** — no error, no
+stack trace, just a page that stopped — so it resolves every function call in
+every ASH file against that file's imports, as well as parsing the JavaScript
+and running the node tests.
+
+Conventions are lifted from
+[cowl-mafia-ar](https://github.com/ivanlei/cowl-mafia-ar), which is
+self-contained and depends on nothing but stock KoLmafia. So is this: it is
+written for somebody else's machine and must not assume anything of it.
