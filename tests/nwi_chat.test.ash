@@ -223,6 +223,35 @@ void main() {
 	check("an entry too big to split survives",
 		nwiChunk("aaaaaaaaaaaaaaaaaaaa", 5)[0], "aaaaaaaaaaaaaaaaaaaa");
 
+	// --- Broken on whatever joined it ------------------------------------------
+	//
+	// The kmail puts one prize a line, so the pieces have to break on the line
+	// and not on a comma. It is worth saying that the comma was never quite
+	// safe: KoL ITEM NAMES CONTAIN COMMAS -- it is why nwiSendPrize() names a
+	// prize by id rather than by name -- so a shelf holding one of those could
+	// be cut in the middle of it. A newline cannot appear in an item name, so
+	// the kmail's splitting is exact for the first time.
+
+	string column = "aaa\nbbb\nccc";
+	check("a column that fits is one piece", count(nwiChunk(column, 100, "\n")), 1);
+	string [int] lines = nwiChunk(column, 5, "\n");
+	check("a column that does not fit is split", count(lines) > 1, true);
+	check("on a line boundary", lines[0], "aaa");
+	check("with the rest after it", lines[count(lines) - 1], "ccc");
+
+	// The one that matters: a comma INSIDE an entry is not a place to break.
+	string commaName = "Doc Clock's thyme cocktail, 2\nwhet stone (30)";
+	string [int] safe = nwiChunk(commaName, 30, "\n");
+	check("a comma inside a name is not a break",
+		safe[0], "Doc Clock's thyme cocktail, 2");
+	check("and the entry after it is whole", safe[count(safe) - 1], "whet stone (30)");
+
+	// Asking for no separator is still the comma list every other caller sends.
+	check("the default separator is unchanged",
+		nwiChunk(shortList, 8)[0], nwiChunk(shortList, 8, ", ")[0]);
+	check("and an empty separator splits nothing",
+		count(nwiChunk(column, 5, "")), 0);
+
 	// --- The daily ceiling, which is off ---------------------------------------
 	//
 	// It was 600. What reaching a ceiling does is REFUSE, quietly, in the
