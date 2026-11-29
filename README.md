@@ -88,7 +88,7 @@ gCLI lists them and the console page edits the ones you change often.
 |---|---|
 | `nwiShelfName` | the Display Case shelf the prizes are on (default `NWI`) |
 | `nwiPlayerCap` | `0` for unlimited, or a fixed number |
-| `nwiNicknames` | what the host calls people, `name=nick` separated by `\|`, set from the box beside each name on the roster. Every line the script says uses the nickname; it still PMs the real name. They outlive the game. |
+| `nwiNicknames` | what the host calls people, `name=nick` separated by `\|`, set from the box beside each name on the roster **or by the player with `!nick`**. The last one written wins and neither outranks the other: a host types over a nickname they do not like, and a player types over one the host gave them. At most 20 characters. Every line the script says uses the nickname; it still PMs the real name. They outlive the game. |
 | `nwiPlayIn` | where the game is played: `talkie`, `clan` or `games` (default `talkie`). That channel hears everything — the roster, the pick instruction, nudges, kicks and the winners — and it is announced to whether or not its own tick is on. |
 | `nwiSayInTalkie`, `nwiSayInClan`, `nwiSayInGames` | whether each of the others hears the game **open, warn and close**, all on by default. They never hear the rest, which is no use to somebody reading a signpost. To run a game saying nothing in public, use `nwiDryRun` — there is always a channel the game is in. |
 | `nwiTalkieFrequency` | the number the other channels point people at (default `42`) |
@@ -98,6 +98,10 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSendGapSeconds` | how far apart anything it says goes out |
 | `nwiDailySendCap` | a ceiling on how much it may say in a KoL day. **`0`, no ceiling**, which is the default: reaching one mid-game means a nudge that says nothing or a roster that stops half way. The pacing below is the guard that does the real work. |
 | `nwiShelfCommand` | what a player types to be sent the prize list (default `!shelf`) |
+| `nwiNickCommand` | what a player types to name themselves (default `!nick`) |
+| `nwiNickCommandOn` | whether that command is a command at all (default on, with a tick on the console). Off, the message falls through and is read as a signup or a pick like any other. |
+| `nwiSayNickSet` | the answer to `!nick <name>`. `<nickname>` is what was **stored**, not what was typed, so somebody who asked for something too long reads back what they actually got. |
+| `nwiSayNickCleared` | the answer to a bare `!nick`, which forgets the nickname — the same thing an empty box on the console does. |
 | `nwiSay…` | every line it says, in your words |
 
 ## Checking without a game

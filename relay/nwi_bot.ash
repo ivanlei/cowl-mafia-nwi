@@ -181,6 +181,58 @@ void nwiMailShelf(string who, nwi_prize [item] shelf) {
 	}
 }
 
+// --- Calling yourself something ------------------------------------------------
+
+// WHAT THEY ASKED TO BE CALLED, out of what they typed. Pure, and apart from
+// both the store and the game: given the message and the command word it
+// answers the nickname and nothing else, so the parsing can be checked without
+// a logged-in session to hold a preference. The same split nwiShelfListOf and
+// nwiPrizeCountOf keep.
+//
+// THE COMMAND WORD IS TAKEN OFF BY LENGTH, not by splitting on a space: a host
+// may set the command to anything, and "!call me" is a perfectly good command
+// word that a split would tear in half. The caller has already decided this
+// message starts with it.
+//
+// Case is not touched. "!nick BIRDY" means BIRDY -- it is their name for
+// themselves and not ours to tidy.
+string nwiNickFrom(string said, string command) {
+	string rest = said;
+	while (rest.starts_with(" ")) rest = rest.substring(1);
+	if (rest.length() < command.length()) return "";
+	rest = rest.substring(command.length());
+	// A colon or an equals after the command, which people type: "!nick: Birdy".
+	while (rest.starts_with(" ") || rest.starts_with(":")) rest = rest.substring(1);
+	return nwiCleanNick(rest);
+}
+
+// Somebody naming themselves.
+//
+// IT ANSWERS EITHER WAY, because silence after a command reads as being
+// ignored -- the same reason nwiBotShelf() falls back to a private message.
+// Hands back what it set so the behaviour can be checked: the reply goes
+// through the dry run, which prints to the gCLI and returns, and a test cannot
+// read the gCLI. See nwiBotLateJoin() for the bug that shape prevents.
+record nwi_nicked {
+	boolean changed;
+	string nick;       // what was stored, which is not always what was typed
+	nwi_said told;
+};
+
+nwi_nicked nwiBotNick(string sender, string said) {
+	nwi_nicked out;
+	out.nick = nwiNickFrom(said, nwiNickCommand());
+	// LAST ONE WINS. nwiSetNickname() rebuilds the map, so this overwrites
+	// whatever the host typed on the console and the host typing on the
+	// console overwrites this. Neither outranks the other.
+	nwiSetNickname(sender, out.nick);
+	out.changed = true;
+	out.told = nwiSayTo(sender, out.nick == ""
+		? nwiSayNickCleared()
+		: nwiFill(nwiSayNickSet(), "nickname", out.nick));
+	return out;
+}
+
 void nwiBotShelf(string sender) {
 	nwi_prize [item] shelf = nwiShelf();
 	if (count(shelf) == 0) {
@@ -213,6 +265,15 @@ void nwiChat(string sender, string message, string channel) {
 	while (asked.starts_with(" ")) asked = asked.substring(1);
 	if (asked.to_lower_case().starts_with(nwiShelfCommand().to_lower_case())) {
 		nwiBotShelf(sender);
+		return;
+	}
+	// OFF MEANS IT IS NOT A COMMAND, rather than a command that refuses. With
+	// the tick clear the message falls through and is read as a signup or a
+	// pick like any other, which is what "!nick Birdy" did before this
+	// existed.
+	if (nwiNickCommandOn()
+		&& asked.to_lower_case().starts_with(nwiNickCommand().to_lower_case())) {
+		nwiBotNick(sender, asked);
 		return;
 	}
 

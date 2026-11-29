@@ -196,13 +196,74 @@ string [int] nwiShownAll(string [int] names) {
 	return out;
 }
 
-// An empty nickname forgets one, which is how a host undoes a typo rather than
-// being stuck with it.
-void nwiSetNickname(string player, string nick) {
-	if (player == "") return;
+// The same, for a list that is already one comma-joined string -- which is how
+// nwiTally() hands back everybody who went for a contested prize, and how the
+// losers reach both the page and the results report.
+//
+// SPLIT ON ", " IS SAFE HERE in a way it is not for an item list: a KoL name
+// cannot contain a comma, and ", " has no regex character in it that
+// split_string would read as one.
+string nwiShownJoined(string joined) {
+	string out = "";
+	foreach i, name in joined.split_string(", ") {
+		if (name == "") continue;
+		if (out != "") out = out + ", ";
+		out = out + nwiShown(name);
+	}
+	return out;
+}
+
+// THE LONGEST NICKNAME ANYBODY GETS. A nickname is said in chat lines that are
+// split to fit, and the point of one is that it is short -- short enough for
+// forty of them to fit in two messages. It did not need a limit while only the
+// host could set one; it does now that a player can set their own, and the
+// answer to a three-hundred-character nickname is to take the front of it
+// rather than to argue.
+int NWI_NICK_MAX = 20;
+
+// WHAT A NICKNAME IS ALLOWED TO BE, apart from the store that holds it.
+//
+// Pulled out of nwiSetNickname() so that what a player typed can be checked
+// without a preference to write it to -- which is the same split
+// nwiShelfListOf/nwiShelfList and nwiPrizeCountOf/nwiPrizeCount keep, and for
+// the same reason: a test needs a logged-in session to write a preference and
+// needs nothing at all to check a rule.
+//
+// "|" AND "=" ARE THE STORE'S OWN SEPARATORS and are dropped rather than
+// escaped. A tab, a newline and a return go the same way for a sharper reason:
+// a KoLmafia preference is ONE LINE of a file, so a newline in a value does not
+// make a strange nickname, it makes a settings file that no longer parses. A
+// chat message cannot carry one today, which is a fact about KoL's chat and not
+// a property of this function.
+string nwiCleanNick(string nick) {
 	string clean = nick.replace_string("|", "").replace_string("=", "");
+	clean = clean.replace_string("\n", " ").replace_string("\r", " ");
+	clean = clean.replace_string("\t", " ");
+	while (clean.contains_text("  ")) clean = clean.replace_string("  ", " ");
 	while (clean.starts_with(" ")) clean = clean.substring(1);
 	while (clean.ends_with(" ")) clean = clean.substring(0, clean.length() - 1);
+	// CUT, NOT REFUSED. A player who gets a shorter nickname than they asked
+	// for can see that in the answer, which quotes what they actually got; a
+	// player who is refused is left wondering what the rule was.
+	if (clean.length() > NWI_NICK_MAX) {
+		clean = clean.substring(0, NWI_NICK_MAX);
+		while (clean.ends_with(" ")) clean = clean.substring(0, clean.length() - 1);
+	}
+	return clean;
+}
+
+// An empty nickname forgets one, which is how a host undoes a typo rather than
+// being stuck with it.
+//
+// LAST ONE WINS, AND NOTHING OUTRANKS ANYTHING. The host sets a nickname from
+// the console and a player sets their own with the chat command, and both
+// arrive here: the map is rebuilt with the new value and whatever was there
+// before is gone. Neither side is privileged, deliberately -- a host who does
+// not like what somebody called themselves types over it, and a player who
+// does not like what the host called them types over that.
+void nwiSetNickname(string player, string nick) {
+	if (player == "") return;
+	string clean = nwiCleanNick(nick);
 
 	string [string] all = nwiNicknameMap();
 	string key = player.to_lower_case();
@@ -415,6 +476,45 @@ string nwiSayPickNoneClose() {
 // question must not be either.
 string nwiShelfCommand() {
 	return nwiPref("nwiShelfCommand", "!shelf");
+}
+
+// --- Calling yourself something ------------------------------------------------
+
+// What a player types to name themselves: "!nick Birdy". Read before a signup
+// and before a pick, for the reason the shelf command is -- every other
+// private message in a game is one or the other, so a command that was not
+// taken out first would enter somebody on the strength of it during signups
+// and be tried as an item name during the picks.
+string nwiNickCommand() {
+	return nwiPref("nwiNickCommand", "!nick");
+}
+
+// WHETHER PLAYERS MAY NAME THEMSELVES AT ALL, as a tick on the console.
+//
+// On by default, because it was asked for and because a host who does not want
+// it can see the tick. Off, the command is not a command: the message falls
+// through and is read as a signup or a pick like any other, which is what it
+// was before this existed.
+boolean nwiNickCommandOn() {
+	return nwiPref("nwiNickCommandOn", "true").to_boolean();
+}
+
+// <nickname> is what they will be called -- as it was STORED, not as it was
+// typed, so somebody who asked for something too long or full of separators
+// reads back what they actually got.
+string nwiSayNickSet() {
+	return nwiPref("nwiSayNickSet",
+		"Thanks, <nickname>, I'll call you <nickname>. And if <nickname> is"
+		+ " abusive or against ToS, I'm gonna abuse report ya, <nickname>");
+}
+
+// A BARE "!nick" IS NOT A MISTAKE TO IGNORE. It reads as "stop calling me
+// that", and forgetting is what an empty nickname has always meant on the
+// console side. It needs its own line because the one above says the nickname
+// four times and there is no nickname left to say.
+string nwiSayNickCleared() {
+	return nwiPref("nwiSayNickCleared",
+		"Righto -- I'll call you by your own name from now on.");
 }
 
 // <shelf> is the shelf's name, as everywhere else; <items> is the list, with a

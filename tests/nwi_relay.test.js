@@ -320,5 +320,53 @@ check('nor a null', nwi.sentMany(null), '');
 check('nor a count that is not a number', nwi.sentMany('ok|11107|lots'), '');
 check('nor nought', nwi.sentMany('failed|11107|0'), '');
 
+// --- Copying the losers ------------------------------------------------------
+//
+// The host writes the story out of the "Nobody Gets These" box, so the names
+// are a button that puts the comma list on the clipboard.
+
+// WHAT IS COPIED IS WHAT IS ON SCREEN -- the nicknames, not the KoL names. A
+// copy that quietly differs from the thing that was clicked is a trap.
+check('the shown names are what gets copied',
+	nwi.copyList({ who: 'Alder, Dovetail', shown: 'Al, Dove' }), 'Al, Dove');
+// The page is cached by the relay browser and can be a version ahead of the
+// scripts answering it, so a row without `shown` still copies something.
+check('a row from an older server still copies',
+	nwi.copyList({ who: 'Alder, Dovetail' }), 'Alder, Dovetail');
+check('and nothing at all copies nothing', nwi.copyList(null), '');
+check('nor does an empty row', nwi.copyList({}), '');
+
+// THE MARK HAS TO SURVIVE A REPAINT. The page redraws every three seconds, so
+// a flash written onto a node is wiped by the next poll -- which meant the
+// host saw "Copied" for whatever was left of the tick, sometimes nothing. The
+// draw reads this instead.
+const NOW = 1000000;
+const JUST = { key: 'whet stone', when: NOW - 100, ok: true };
+
+check('the row that was clicked says it copied',
+	nwi.copiedMark(JUST, 'whet stone', NOW), 'ok');
+// ONLY that row. Two groups can want the same names and the mark belongs to
+// the one that was pressed.
+check('and no other row does', nwi.copiedMark(JUST, 'pie crust', NOW), '');
+
+// A FAILURE SAYS SO. "Copied" over a clipboard that did not take it is worse
+// than no button at all -- the host pastes an hour-old list into the channel
+// and never finds out why.
+check('a copy that failed says that instead',
+	nwi.copiedMark({ key: 'whet stone', when: NOW - 100, ok: false }, 'whet stone', NOW),
+	'no');
+
+// IT GOES AWAY ON ITS OWN. A finished game stops changing, so nothing would
+// repaint the mark away; the age is what clears it, not a poll.
+check('an old mark has gone',
+	nwi.copiedMark({ key: 'whet stone', when: NOW - 9000, ok: true }, 'whet stone', NOW), '');
+check('right up to the edge it is still there',
+	nwi.copiedMark({ key: 'x', when: NOW - (nwi.COPIED_FOR - 1), ok: true }, 'x', NOW), 'ok');
+check('and just past it, gone',
+	nwi.copiedMark({ key: 'x', when: NOW - (nwi.COPIED_FOR + 1), ok: true }, 'x', NOW), '');
+
+check('nothing marked, nothing said', nwi.copiedMark(null, 'x', NOW), '');
+check('and a row with no name never matches', nwi.copiedMark(JUST, '', NOW), '');
+
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

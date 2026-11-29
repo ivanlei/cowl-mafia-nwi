@@ -53,6 +53,8 @@ void nwiStateJson(buffer out) {
 	out.append(",\"talkieFrequency\":" + nwiQuote(nwiTalkieFrequency()));
 	out.append(",\"playIn\":" + nwiQuote(nwiPlayIn()));
 	out.append(",\"autoClose\":" + (nwiAutoClose() ? "true" : "false"));
+	out.append(",\"nickCommandOn\":" + (nwiNickCommandOn() ? "true" : "false"));
+	out.append(",\"nickCommand\":" + nwiQuote(nwiNickCommand()));
 	out.append(",\"announceEvery\":" + nwiAnnounceEvery());
 	// A FIELD A CHANNEL rather than a list, so the page can draw a tick for
 	// each one against a name it already knows, and an unticked channel is
@@ -171,7 +173,11 @@ void nwiStateJson(buffer out) {
 		nwiComma(out, first);
 		first = false;
 		out.append("{\"item\":" + nwiQuote(nwiItemName(id.to_int().to_item())));
-		out.append(",\"who\":" + nwiQuote(got.pickedBy[id]) + "}");
+		// BOTH NAMES. `who` is KoL's, which is what anything acting on a
+		// player needs; `shown` is what the host calls them, which is what the
+		// page prints and what the copy button puts on the clipboard.
+		out.append(",\"who\":" + nwiQuote(got.pickedBy[id]));
+		out.append(",\"shown\":" + nwiQuote(nwiShownJoined(got.pickedBy[id])) + "}");
 	}
 	out.append("]");
 
@@ -181,7 +187,11 @@ void nwiStateJson(buffer out) {
 		nwiComma(out, first);
 		first = false;
 		item what = got.won[who.to_lower_case()].to_item();
+		// `name` IS KoL'S AND MUST STAY SO: the row's Send button hands it
+		// straight back as `do=send&arg=`, and a prize addressed to a nickname
+		// would go to nobody. `shown` is for reading.
 		out.append("{\"name\":" + nwiQuote(who));
+		out.append(",\"shown\":" + nwiQuote(nwiShown(who)));
 		out.append(",\"item\":" + nwiQuote(nwiItemName(what)));
 		out.append(",\"sent\":" + nwiQuote(nwiPrizeState(who)) + "}");
 	}
@@ -333,7 +343,7 @@ void main() {
 			|| name == "nwiPlayIn" || name == "nwiAutoClose"
 			|| name == "nwiAnnounceEvery" || name == "nwiSignupMinutes"
 			|| name == "nwiNudgeAfterMinutes" || name == "nwiTypoMax"
-			|| name == "nwiNearCount") {
+			|| name == "nwiNearCount" || name == "nwiNickCommandOn") {
 			set_property(name, value);
 			move.ok = true;
 			move.note = name + " = " + value;
