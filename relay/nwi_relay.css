@@ -431,3 +431,38 @@ button.nwi-quiet {
 #nwi {
 	color: #222;
 }
+
+/* --- The losers, as something you can take away ----------------------------
+ *
+ * The host writes the story out of the "Nobody Gets These" box, and the first
+ * thing they do with a group is retype the names -- so the names are a button
+ * that puts the comma list on the clipboard.
+ *
+ * IT LOOKS LIKE THE TEXT IT REPLACED, not like a button: a row of grey
+ * rectangles where the reading used to be would make the box harder to read
+ * for the sake of a thing you press once. A dotted underline and a pointer are
+ * the whole affordance.
+ *
+ * NO HOVER, the same rule the section bars keep. The page is read on a device
+ * that has no pointer at all, so an affordance that only appears under one is
+ * not an affordance.
+ */
+.nwi-copy {
+	background: none;
+	border: 0;
+	border-bottom: 1px dotted #88a;
+	color: inherit;
+	cursor: pointer;
+	font: inherit;
+	padding: 0;
+	text-align: left;
+}
+
+.nwi-copy-ok { border-bottom-color: #5a8a5a; }
+.nwi-copy-no { border-bottom-color: #b06a6a; }
+
+.nwi-copied {
+	color: #274;
+	font-size: 11px;
+	font-weight: bold;
+}

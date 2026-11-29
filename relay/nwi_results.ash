@@ -46,19 +46,15 @@ string nwiCount(int n, string one, string many) {
 
 // A tally's comma-joined picker list, said the way the host says names.
 //
-// SPLIT ON ", " AND JOINED AGAIN rather than reaching for nwiJoinNames(),
-// which lives in nwi_run.ash with the moves -- importing that here to borrow
-// three lines would pull the whole move layer into a reader. The split is safe
-// because a KoL name cannot contain a comma, and ", " has no regex character
-// in it, which split_string would otherwise read as one.
+// NOW ONE LINE, and the three it used to be live in nwi_prefs.ash as
+// nwiShownJoined(). They were written here first, with a note explaining that
+// borrowing nwiJoinNames() from nwi_run.ash would pull the whole move layer
+// into a reader -- which was right about nwi_run and wrong about where the
+// lines belonged. The page needed the same fold for the losers box, and a
+// second copy of it is how two lists of the same people start disagreeing.
+// nwi_prefs.ash is already underneath everything.
 string nwiResultNames(string joined) {
-	string out = "";
-	foreach i, name in joined.split_string(", ") {
-		if (name == "") continue;
-		if (out != "") out = out + ", ";
-		out = out + nwiShown(name);
-	}
-	return out;
+	return nwiShownJoined(joined);
 }
 
 string [int] nwiResultLines(string id) {
