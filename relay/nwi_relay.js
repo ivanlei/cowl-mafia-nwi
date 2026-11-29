@@ -1330,7 +1330,15 @@
 	function hPrizeRow(table, p, how) {
 		how = how || {};
 		var tr = el('tr', p.outcome);
-		tr.appendChild(el('td', 'nwi-qty', p.qty > 1 ? '\u00d7' + p.qty : ''));
+		// HOW MANY GOES WITH THE NAME, "spice melange x5", because that is
+		// what it is about -- in its own column at the far left it sat two
+		// cells away from the thing it counted, with a date in between.
+		//
+		// It keeps that column only where there is no name for it to follow:
+		// By Item hides the item, since it is the thing that was searched for.
+		if (how.noItem) {
+			tr.appendChild(el('td', 'nwi-qty', p.qty > 1 ? '\u00d7' + p.qty : ''));
+		}
 		if (how.when !== undefined) tr.appendChild(el('td', 'nwi-hwhen', how.when));
 
 		// WHAT THEY WON, and not only that they won. This cell used to be
@@ -1339,6 +1347,11 @@
 		if (!how.noItem) {
 			var what = el('td', 'nwi-hitem');
 			what.appendChild(document.createTextNode(p.item));
+			// Said only when it is not one: most prizes are one of a thing and
+			// "x1" on every row is how the row saying x30 stops being noticed.
+			if (p.qty > 1) {
+				what.appendChild(el('span', 'nwi-qty-in', ' \u00d7' + p.qty));
+			}
 			if (p.qty === 0) {
 				what.appendChild(el('span', 'nwi-quiet', ' (not on the final shelf)'));
 			}
@@ -1662,8 +1675,9 @@
 		mine.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
 			.forEach(function (a) {
 				if (a.p) { hPrizeRow(table, a.p, { when: a.game.when, mine: hPlayer }); return; }
+				// No prize, so no quantity cell either -- the columns have
+				// to line up with the rows that do have one.
 				var tr = el('tr', 'unwanted');
-				tr.appendChild(el('td', 'nwi-qty', ''));
 				tr.appendChild(el('td', 'nwi-hwhen', a.game.when));
 				tr.appendChild(el('td', 'nwi-hitem', ''));
 				var who = el('td', 'nwi-hwho');

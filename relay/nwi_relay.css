@@ -531,6 +531,11 @@ button.nwi-quiet {
 .nwi-prizes tr.unwanted td:first-child { border-left: 3px solid #ccc; }
 
 .nwi-qty { white-space: nowrap; font-weight: bold; width: 3.5em; }
+
+/* The count where it belongs: beside the name of the thing it counts. Bold,
+ * because it is the surprising half of "spice melange x5" -- but not darker
+ * than the name, which is still what the eye is looking for. */
+.nwi-qty-in { font-weight: bold; }
 .nwi-hitem { width: 40%; }
 .nwi-hwho { width: 38%; }
 .nwi-hout { white-space: nowrap; text-align: right; font-size: 11px; }
