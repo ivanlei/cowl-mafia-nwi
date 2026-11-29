@@ -117,11 +117,60 @@ void nwiBotPick(string sender, string said) {
 
 // --- Taking a spot a kick left open ----------------------------------------------
 
-void nwiBotLateJoin(string sender, string said) {
-	if (nwiOpenSpots() <= 0) return;
-	if (!nwiJoin(sender, said)) return;
+// WHAT IT DID, HANDED BACK, so both halves can be tested rather than taken on
+// trust. Neither of them can be seen from outside otherwise: the player's
+// message and the channel's line both go through the dry run in a test, which
+// prints to the gCLI and returns, and a test cannot read the gCLI. The last bug
+// in this repository was exactly this shape -- a number that was parsed,
+// recorded and displayed, and never reached the one call that used it, with
+// every one of those covered and the call itself not.
+//
+// nwiChat() ignores it. It is here for the tests and for a caller that wants to
+// report.
+record nwi_late {
+	boolean joined;
+	nwi_said toldPlayer;
+	nwi_said toldRoom;
+};
+
+nwi_late nwiBotLateJoin(string sender, string said) {
+	nwi_late out;
+	if (nwiOpenSpots() <= 0) return out;
+	if (!nwiJoin(sender, said)) return out;
 	nwiFillSpot();
-	nwiSayTo(sender, nwiSayConfirmed());
+	out.joined = true;
+
+	// THE PLAYER FIRST, THE ROOM SECOND, which is the opposite order to the
+	// kick and for the opposite reason. A kick is said first because a kick
+	// nobody is told about cannot be undone from the channel. This can: the
+	// harm in an unannounced arrival is only that the room does not know, where
+	// the harm in an unsent confirmation is a player sitting there with a spot
+	// and no idea the shelf exists. So they are told even if the channel line
+	// cannot go.
+	//
+	// nwiSayConfirmedLate() AND NOT nwiSayConfirmed(), because "Confirmed" is
+	// the whole of what the latter says and this player missed the message that
+	// explains where to look. See it in nwi_prefs.ash.
+	out.toldPlayer = nwiSayTo(sender,
+		nwiFill(nwiSayConfirmedLate(), "shelf", nwiShelfName()));
+
+	// AND THE ROOM IS TOLD WHO TOOK IT. The kick announces that a spot is
+	// going; until this, nothing announced who got it, so a game watched from
+	// the channel had players appearing in the tally it had never heard of.
+	//
+	// A FAILURE IS THE HOST'S TO SEE. This runs from the chatbot, where there
+	// is nobody to return a refusal to, and the day's chat cap is a real way
+	// for it to fail -- so it goes to the gCLI rather than nowhere. The player
+	// is in either way: that is already written down, and unwriting it over an
+	// unsaid line would cost them the spot they asked for.
+	out.toldRoom = nwiSayIn(nwiHomeChannel(),
+		nwiFill(nwiSayJoinedLate(), "names", nwiShown(sender)));
+	if (count(out.toldRoom.text) == 0) {
+		print("nwi: " + sender + " took an open spot, but the channel could not"
+			+ " be told" + (out.toldRoom.why == "" ? ""
+				: " -- " + out.toldRoom.why), "red");
+	}
+	return out;
 }
 
 // --- The one entry point ----------------------------------------------------------

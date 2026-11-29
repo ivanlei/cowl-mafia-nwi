@@ -514,9 +514,40 @@ void main() {
 	check("and the spot is still there for somebody else", nwiOpenSpots(), 1);
 
 	// NOW the stranger gets in -- "First PMs not signed up get the open spots."
-	nwiChat("nwiPlayerHinge", "me please!", "");
+	//
+	// Taken through nwiBotLateJoin() directly rather than nwiChat(), because
+	// what it says is the half that was missing and nwiChat() throws the answer
+	// away. The path is the same one nwiChat() takes at this stage.
+	nwi_late late = nwiBotLateJoin("nwiPlayerHinge", "me please!");
 	check("and now the stranger is in", nwiPlayerCount(), 6);
 	check("the spot is used up", nwiOpenSpots(), 0);
+	check("the late join reports itself", late.joined, true);
+
+	// THE ROOM IS TOLD WHO TOOK THE SPOT. The kick announces that a spot is
+	// going; until this was added nothing announced who got it, so a game
+	// watched from the channel gained players it had never heard of.
+	check("the channel is told, in one line", count(late.toldRoom.text), 1);
+	check("naming who took it",
+		late.toldRoom.text[0].contains_text("nwiPlayerHinge is in"), true);
+	// AND ASKED FOR THE PICK, which is the whole reason the line is not just
+	// "is in": a late joiner missed the picks announcement and the tally is
+	// waiting on them.
+	check("and asking for the pick",
+		late.toldRoom.text[0].contains_text("PM your pick"), true);
+	// IN THE CHANNEL THE GAME IS IN, not wherever else it is signposted.
+	check("in the home channel",
+		late.toldRoom.text[0].contains_text("/" + nwiHomeChannel()), true);
+
+	// AND THE PLAYER IS TOLD WHERE TO LOOK. "Confirmed" on its own leaves
+	// somebody with a spot and no idea the shelf exists, since the message
+	// that explains it went out before they were on the roster.
+	check("the player is messaged", count(late.toldPlayer.text), 1);
+	check("with the shelf's name in it",
+		late.toldPlayer.text[0].contains_text(nwiShelfName()), true);
+	check("and told to be quick",
+		late.toldPlayer.text[0].contains_text("right away"), true);
+	check("and it is not the bare confirmation",
+		late.toldPlayer.text[0] == nwiSayConfirmed(), false);
 	nwiChat("nwiPlayerTrellis", "me too?", "");
 	check("the next one is too late", nwiPlayerCount(), 6);
 

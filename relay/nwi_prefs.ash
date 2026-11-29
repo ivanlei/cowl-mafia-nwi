@@ -477,6 +477,26 @@ string nwiSayKickMany() {
 		"<names> are kicked for innactivity. First <n> PMs not signed up get the open spots.");
 }
 
+// SOMEBODY TAKING A SPOT A KICK LEFT OPEN, said in the channel the game is in.
+//
+// The kick above already tells the room that a spot is going; this is the other
+// half, and without it the room never learned who took it. Modelled on the
+// host's own line, which says both halves in one breath when he does it by
+// hand -- "<name> is kicked for innactivity. <name> is in." -- and on the
+// standalone form he uses the rest of the time, which is just "<name> is in".
+//
+// AND THAT THEY SHOULD PICK AT ONCE, which the host's line leaves implied
+// because he is standing there to chase it. A late joiner arrives after the
+// picks announcement has scrolled away, so the ask is made explicit, in his
+// vocabulary for it: "PM your pick" and "Still need your picks!".
+//
+// ONE AT A TIME, so there is no plural form to keep in step: a spot is taken by
+// one private message, and two people filling two spots is two of these.
+string nwiSayJoinedLate() {
+	return nwiPref("nwiSayJoinedLate",
+		"<names> is in. PM your pick now please!");
+}
+
 string nwiSayWinners() {
 	return nwiPref("nwiSayWinners", "WANTED POSTERS (winners): <names>");
 }
@@ -485,6 +505,22 @@ string nwiSayWinners() {
 
 string nwiSayConfirmed() {
 	return nwiPref("nwiSayConfirmed", "Confirmed");
+}
+
+// AND THE SAME THING TO SOMEBODY WHO JOINED LATE, who needs more than
+// "Confirmed".
+//
+// They were not in the game when picks opened, so the message that explains
+// where the shelf is went out before they were on the roster -- answering them
+// with one word leaves them confirmed and with nothing to do. So this carries
+// what nwiSayPicks() carries, in the same words, and asks for the pick at once:
+// everybody else has been choosing for a while and the tally is waiting on this
+// one player.
+//
+// <shelf> is the shelf's name, filled the way nwiSayPicks() fills it.
+string nwiSayConfirmedLate() {
+	return nwiPref("nwiSayConfirmedLate",
+		"You're in -- you've got a spot somebody left open, so please be quick! Make your way to my Display Case, find the shelf marked <shelf>, and PM me the name of an item on that shelf right away.");
 }
 
 // <item> is how the script read the pick. Said back every time, so a wrong
