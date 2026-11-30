@@ -99,13 +99,6 @@ button.nwi-quiet {
 	color: #555;
 }
 
-.nwi-minutes {
-	width: 4em;
-	font-family: inherit;
-	font-size: 13px;
-	padding: 3px;
-}
-
 /* --- What just happened ---------------------------------------------------- */
 
 /* The slot the Results box is drawn into. No margin of its own: the box

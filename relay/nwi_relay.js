@@ -54,7 +54,7 @@
 		idle: {
 			title: 'No game running',
 			moves: [],
-			out: { to: 'open', label: 'Open signups', arg: 'minutes' }
+			out: { to: 'open', label: 'Open signups', shows: 'minutes' }
 		},
 		signups: {
 			title: 'Signups are open',
@@ -110,7 +110,7 @@
 		done: {
 			title: 'Game finished',
 			moves: [],
-			out: { to: 'open', label: 'Open another', arg: 'minutes' }
+			out: { to: 'open', label: 'Open another', shows: 'minutes' }
 		}
 	};
 
@@ -388,26 +388,26 @@
 
 		var out = stage.out;
 		if (out) {
-			var arg = null;
-			if (out.arg === 'minutes') {
-				// Prefilled from nwiSignupMinutes, the host's usual. Typing
-				// over it changes THIS game only -- the setting is in the
-				// Settings box, where changing it changes every game after.
-				// `mins`, not `box`: a var named box here shadows the
-				// box() section builder for the whole of drawMoves, since
-				// declarations hoist. Harmless only until somebody calls it.
-				var mins = el('input', 'nwi-minutes');
-				mins.type = 'number';
-				mins.value = String(s.signupMinutes || 30);
-				mins.min = '1';
-				mins.id = 'nwi-open-minutes';
-				into.appendChild(el('span', 'nwi-label', 'signups open for'));
-				into.appendChild(mins);
-				into.appendChild(el('span', 'nwi-label', 'minutes'));
+			// A LABEL, NOT A FIELD, and it was a field until it turned out not
+			// to be one. A host typed a length here and pressed the button
+			// beside it, and what they typed was gone: this row is rebuilt
+			// from the server's answer every three seconds, so an edit
+			// survived only until the next poll. What it stood in for is a
+			// setting, so what it says now is what the Settings box says --
+			// read from the same nwiSignupMinutes the button will use, and
+			// back in step within one poll of that setting changing.
+			//
+			// Nothing is passed to the move either. The server falls back to
+			// nwiSignupMinutes() when `open` arrives without a number (see
+			// nwi_api.ash), which is now the only way this page sends it; the
+			// gCLI's `nwi open [minutes]` still takes one, for a game that
+			// wants its own length just this once.
+			if (out.shows === 'minutes') {
+				into.appendChild(el('span', 'nwi-label', 'signups open for '
+					+ countWord(s.signupMinutes || 30, 'minute')));
 			}
 			into.appendChild(button(out.label, function () {
-				var mins = document.getElementById('nwi-open-minutes');
-				move(out.to, mins ? mins.value : arg);
+				move(out.to);
 			}, 'nwi-next'));
 		}
 
@@ -996,7 +996,7 @@
 		 ['nwiSignupMinutes', 'Signups run for (minutes)', String(s.signupMinutes)],
 		 ['nwiAnnounceEvery', 'Say it again every (minutes, 0 = only the final)',
 			String(s.announceEvery)],
-		 ['nwiNudgeAfterMinutes', 'Quiet before a nudge (minutes, 0 = at once)',
+		 ['nwiNudgeAfterMinutes', 'Quiet before a nudge for picks (minutes, 0 = at once)',
 			String(s.nudgeAfter)],
 		 ['nwiTypoMax', 'Letters a pick may be wrong (0 = exact only)', String(s.typoMax)],
 		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)]
@@ -1038,13 +1038,12 @@
 		dry.textContent = answer.dryRun ? 'DRY RUN' : '';
 		dry.className = answer.dryRun ? 'nwi-dry-on' : '';
 
-		// The minutes box lives in here, and it is the field a host types in
-		// immediately before pressing the button beside it. See typingIn().
+		// NO GUARD, because there is nothing in here to type in: this row is
+		// buttons and a label since the minutes box became the label. The two
+		// regions below hold fields and still need one. See typingIn().
 		var moves = document.getElementById('nwi-moves');
-		if (!typingIn(moves, document.activeElement)) {
-			moves.innerHTML = '';
-			drawMoves(moves, answer);
-		}
+		moves.innerHTML = '';
+		drawMoves(moves, answer);
 
 		drawSaid(answer);
 		// After the Results box exists, so the lines land inside it as they go.
