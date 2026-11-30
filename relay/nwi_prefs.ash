@@ -450,6 +450,20 @@ string nwiSayClosedElsewhere() {
 		"Signups for Nobody Wants It are now CLOSED.");
 }
 
+// THE PICKS CLOSING, said where the game is played rather than announced
+// everywhere -- the same choice nwiSayPicks() makes for the picks opening.
+// /clan and /games were told that signups opened and closed; they were never
+// told the picks had started, so "picks are closed" there is a sentence about
+// something they never saw.
+//
+// It does not say who won. The winners are read out by a move of their own,
+// which the host presses when they are ready, and this line is what stops the
+// quiet in between reading as the game having stalled.
+string nwiSayPicksClosed() {
+	return nwiPref("nwiSayPicksClosed",
+		"Picks are now CLOSED. Working out who gets what.");
+}
+
 string nwiSayRoster() {
 	return nwiPref("nwiSayRoster", "<names>");
 }
