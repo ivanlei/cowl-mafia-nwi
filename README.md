@@ -162,6 +162,29 @@ game uses. The winners are `nwiTally()`'s, not a second opinion.
 Nicknames are read as they are *now*, so renaming somebody finds their old
 games under the new name.
 
+### The same thing as a page
+
+**Nobody Wants It History**, in the relay browser's Scripts menu beside the
+console, is the above with the searching done for you. Three views over the
+same records:
+
+| | |
+| --- | --- |
+| **Games** | every game, newest first; opening one shows its shelf, who picked each prize, and how many of it went. A won row is faintly green, a contested one faintly red, and one nobody wanted is grey — the commonest of the three, which is why it is not red. |
+| **By Item** | an item that has ever been on a shelf: how often it appeared, how often it was won, and a histogram of how many people wanted it each time. |
+| **By Player** | by KoL name or by what you call them now, either box completing the other: every prize they ever picked, and whether they got it. |
+
+The losers of a contested prize are a button: pressing it copies the names as
+a comma-separated list, which is what you want when you are about to say
+something about them in chat.
+
+**It is a page and not a section of the console**, which it was at first. The
+console asks the endpoint for the whole game every three seconds, and reading
+the history means opening every game's file on the server — so on the console
+it had to be folded shut, asked for once, and kept out of the repaint by a
+flag. On its own page none of that is true: it loads when you open it and sits
+still until you press *Read them again*. The console is 17 KB lighter for it.
+
 ## A note on what it does to chat
 
 **A script cannot talk in a channel at all, and this one does not try.**
@@ -224,6 +247,13 @@ and spares `.ash`, which the script runner loads another way — so the console
 comes up unstyled with a dead panel and nothing in any log saying why. Copies
 go stale instead, which is why the script is one command: run it after every
 edit, before testing.
+
+Two pages and three scripts: `relay_Nobody_Wants_It.ash` with `nwi_relay.js`,
+`relay_Nobody_Wants_It_History.ash` with `nwi_history.js`, and `nwi_common.js`
+under both. Each page script is an IIFE, so neither can see the other's
+helpers — which is why the shared ones are a third file rather than left in
+whichever page happened to have them first, and why **a page must load
+`nwi_common.js` before its own script** or it throws at load.
 
 `.github/check.py` is the gate. The failure it exists for is that **a relay
 script which will not compile is served as a one-byte 404** — no error, no

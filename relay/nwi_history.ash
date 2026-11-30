@@ -1,0 +1,149 @@
+// nwi_history.ash -- every game that has been played, folded for the console.
+//
+// WHAT IT IS FOR. The record of a game is complete and unreadable: one
+// tab-separated line a change, in the order the changes happened, keyed by
+// things like "pick:nwiplayertrowel". The questions a host asks are not shaped
+// like that -- "what did Dowel end up with", "who else wanted the plover's
+// egg", "has anybody ever taken the muffin tin" -- and `nwi results` answers
+// the first kind in text. This answers all of them on the page.
+//
+// IT DECIDES NOTHING, exactly as nwi_results.ash decides nothing. The win is
+// nwiTally()'s -- one picker takes the item, two or more and nobody does --
+// and those four lines must exist once. This folds a record and writes it out.
+//
+// NOT IN THE POLL. The console asks nwi_api.ash for the whole state every
+// three seconds, and this is the one answer that must never ride along with
+// it: it opens every game file on disk, which is 37 of them today and 365 in a
+// year of nightly games. It is its own request, made when the host opens the
+// section and not again until they ask.
+//
+// THREE OUTCOMES AND NOT TWO. A prize is won, or contested and nobody gets it,
+// or nobody picked it at all -- and the third is the commonest. Across the
+// games on record at the time of writing: 68 won, 20 contested, 86 that nobody
+// chose. A view with a green row and a red row and nothing else would colour
+// half the history as a failure, when nobody lost those at all.
+
+import <nwi_json.ash>
+import <nwi_results.ash>
+import <nwi_prizes.ash>
+
+// --- One game ------------------------------------------------------------------
+
+// One player, said both ways. See the comment on "playing" below for why both.
+void nwiHistoryWho(buffer out, string name) {
+	out.append("{\"who\":" + nwiQuote(name));
+	out.append(",\"shown\":" + nwiQuote(nwiShown(name)) + "}");
+}
+
+// A prize row: what it was, how many, who went for it, and how that ended.
+void nwiHistoryPrize(buffer out, boolean first, item what, int qty,
+		string pickers, string outcome, string sent) {
+	nwiComma(out, first);
+	out.append("{\"item\":" + nwiQuote(nwiItemName(what)));
+	out.append(",\"qty\":" + qty);
+	// Both namings, as the losers box does: `who` is KoL's and `shown` is what
+	// the host calls them. The page prints and copies `shown`.
+	out.append(",\"who\":" + nwiQuote(pickers));
+	out.append(",\"shown\":" + nwiQuote(nwiShownJoined(pickers)));
+	out.append(",\"outcome\":" + nwiQuote(outcome));
+	out.append(",\"sent\":" + nwiQuote(sent) + "}");
+}
+
+void nwiHistoryGame(buffer out, string id) {
+	string [string] rows = nwiReadGame(id);
+	out.append("{\"id\":" + nwiQuote(id));
+	out.append(",\"when\":" + nwiQuote(nwiWhen(id)));
+	out.append(",\"phase\":" + nwiQuote(rows contains "phase" ? rows["phase"] : ""));
+
+	nwi_player [string] all = nwiPlayers(rows);
+	nwi_pick [string] picks = nwiPicks(rows);
+	nwi_tally got = nwiTally(rows);
+	nwi_prize [item] shelf = nwiShelf(rows);
+
+	// BOTH NAMES, EVERY TIME somebody is named. `shown` is what the host calls
+	// them and is what the page prints and matches prizes by; `who` is KoL's
+	// own, and the search has to find them under it -- a host who only knows
+	// somebody as "Dowel" and a host typing the name they see in chat are the
+	// same host on different days, and one of them was finding nothing.
+	out.append(",\"playing\":[");
+	boolean f = true;
+	foreach key, who in all {
+		if (who.state != "in") continue;
+		nwiComma(out, f); f = false;
+		nwiHistoryWho(out, who.name);
+	}
+	out.append("],\"gone\":[");
+	f = true;
+	foreach key, who in all {
+		if (who.state == "in") continue;
+		nwiComma(out, f); f = false;
+		nwiHistoryWho(out, who.name);
+	}
+	// In, and never picked anything. A fact about players rather than prizes,
+	// so it sits beside them and not in the shelf below. A plain name here:
+	// it is a line of text under the shelf and nothing searches it.
+	out.append("],\"nopick\":[");
+	f = true;
+	foreach key, who in all {
+		if (who.state != "in") continue;
+		if ((picks contains key) && picks[key].item > 0) continue;
+		nwiComma(out, f); f = false;
+		out.append(nwiQuote(nwiShown(who.name)));
+	}
+	out.append("]");
+
+	out.append(",\"prizes\":[");
+	f = true;
+	foreach what, prize in shelf {
+		string key = what.to_int().to_string();
+		boolean wanted = got.pickedBy contains key;
+		string pickers = wanted ? got.pickedBy[key] : "";
+		// ONE PICKER IS A WIN, two or more and nobody gets it, none at all and
+		// nobody wanted it. nwiTally() has already decided the first two; the
+		// third is the shelf less everything anybody chose.
+		string outcome = !wanted ? "unwanted"
+			: (pickers.contains_text(", ") ? "nobody" : "won");
+		string sent = "";
+		if (outcome == "won") {
+			string said = nwiPrizeStateIn(rows, pickers);
+			// Only when it is about THIS prize: a winner can only win one, but
+			// a record from a game that was re-run could say otherwise.
+			if (said.contains_text("|" + key)) sent = said;
+		}
+		nwiHistoryPrize(out, f, what, prize.count, pickers, outcome, sent);
+		f = false;
+	}
+	// PICKED BUT NOT ON THE FINAL SHELF -- an earlier shelf generation, almost
+	// always. Shown rather than dropped: the pick happened, and a game whose
+	// shelf was read twice would otherwise lose half its story.
+	foreach key, who in got.pickedBy {
+		item what = key.to_int().to_item();
+		if (shelf contains what) continue;
+		nwiHistoryPrize(out, f, what, 0, who,
+			who.contains_text(", ") ? "nobody" : "won", "");
+		f = false;
+	}
+	out.append("]}");
+}
+
+// --- All of them ----------------------------------------------------------------
+
+// NEWEST FIRST, because the question is almost always about last night.
+//
+// From the INDEX and not the directory: ASH cannot list a folder, which is why
+// nwiIndexGame() exists -- and it is also the more correct answer, since the
+// fixture games the test suites leave on disk were never opened as games and
+// are not in it.
+string nwiHistoryJSON() {
+	buffer out;
+	out.append("{\"ok\":true,\"games\":[");
+	string [int] ids = nwiGameIds();
+	boolean first = true;
+	for i from count(ids) - 1 downto 0 {
+		nwiComma(out, first);
+		first = false;
+		nwiHistoryGame(out, ids[i]);
+	}
+	out.append("]}");
+	return out.to_string();
+}

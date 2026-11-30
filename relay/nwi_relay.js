@@ -17,6 +17,22 @@
 (function (root) {
 	'use strict';
 
+	// FROM nwi_common.js, which the page loads first. Aliased rather than
+	// reached through `ui.` at every call site: el() appears 68 times below
+	// and `ui.el(...)` would be 68 pieces of noise about where a function
+	// lives. See nwi_common.js for why these are not simply in this file.
+	// node has no window to have loaded it onto, so it asks for the file
+	// directly; a browser has it on root already and never reaches require.
+	var ui = root.nwiUI;
+	if (!ui && typeof require !== 'undefined') ui = require('./nwi_common.js');
+	if (!ui) throw new Error('nwi_relay.js: load nwi_common.js first');
+	var el = ui.el, box = ui.box, note = ui.note, button = ui.button;
+	var countWord = ui.countWord, sentMany = ui.sentMany, folded = ui.folded;
+	var copyText = ui.copyText, copyMark = ui.copyMark, copyList = ui.copyList;
+	var copiedState = ui.copiedState, markCopied = ui.markCopied;
+	var COPIED_FOR = ui.COPIED_FOR;
+	var ask = ui.ask;
+
 	// --- What a stage offers ------------------------------------------------
 	//
 	// One row per stage: the moves, in the order a host makes them, and which
@@ -150,10 +166,6 @@
 		settings: 'Settings'
 	};
 
-	// "1 player", "2 players" -- so that no bar or note ever reads "spot(s)".
-	function countWord(n, word) {
-		return n + ' ' + word + (n === 1 ? '' : 's');
-	}
 
 	// --- The channels a host may announce in -------------------------------------
 	//
@@ -242,125 +254,22 @@
 		return due + ' minute warning is due';
 	}
 
-	// HOW MANY WENT, off the record's own row, as " \u00d730".
-	//
-	// The row is "ok|11107|30": state, item id, and how big the send was. A
-	// row from before 2026-11-29 has only two fields and a single prize has
-	// nothing worth saying, so both come back empty rather than as "\u00d71"
-	// -- a host scanning the winners list wants the surprising number to be
-	// the only one on it.
-	function sentMany(row) {
-		var bits = String(row || '').split('|');
-		if (bits.length < 3) return '';
-		var many = parseInt(bits[2], 10);
-		if (!(many > 1)) return '';
-		return ' \u00d7' + many;
-	}
 
-	// --- Copying a list of names ---------------------------------------------
-	//
-	// WHAT GOES ON THE CLIPBOARD for one contested prize: the names as the
-	// host says them, which is what the row prints. `shown` is the server's
-	// nicknamed list and `who` its KoL one; the fallback is there because a
-	// page is cached by the relay browser and may be a version ahead of the
-	// scripts answering it.
-	function copyList(row) {
-		if (!row) return '';
-		return String(row.shown || row.who || '');
-	}
 
-	// A NON-SECURE CONTEXT IS NOT THE ONLY WAY THIS FAILS. The relay browser
-	// serves from http://127.0.0.1, which IS a secure context, so
-	// navigator.clipboard is usually there -- but it is absent in some
-	// WKWebViews and refuses without a user gesture in others, and this page
-	// is read in a WKWebView as often as not. So the old execCommand route is
-	// kept as a fallback and the caller is told WHICH happened, because a
-	// button that says "Copied" when nothing was copied is worse than one that
-	// admits it.
-	function copyFallback(text) {
-		try {
-			var ta = document.createElement('textarea');
-			ta.value = text;
-			ta.setAttribute('readonly', '');
-			// Off-screen rather than hidden: a display:none textarea cannot be
-			// selected, and an unselected one copies nothing.
-			ta.style.position = 'fixed';
-			ta.style.top = '0';
-			ta.style.opacity = '0';
-			document.body.appendChild(ta);
-			ta.select();
-			ta.setSelectionRange(0, text.length);
-			var ok = document.execCommand('copy');
-			document.body.removeChild(ta);
-			return ok;
-		} catch (e) {
-			return false;
-		}
-	}
 
-	function copyText(text, then) {
-		if (!text) { then(false); return; }
-		if (navigator.clipboard && navigator.clipboard.writeText) {
-			navigator.clipboard.writeText(text).then(
-				function () { then(true); },
-				function () { then(copyFallback(text)); });
-			return;
-		}
-		then(copyFallback(text));
-	}
 
-	// WHICH ROW SAYS IT COPIED, AND FOR HOW LONG.
-	//
-	// Kept out here rather than on the element, because the page repaints
-	// every three seconds and a flash written onto a node is wiped by the next
-	// poll -- which in practice meant the host saw "Copied" for whatever was
-	// left of the current tick, sometimes nothing at all. The draw reads this,
-	// so a repaint puts the flash back instead of taking it away. Same reason
-	// `folded` lives out here.
-	// THE NAMES STAY PUT and the word goes beside them. A button whose label
-	// is replaced by "Copied" throws away the thing the host was reading,
-	// which is the names they clicked for; and a row that changes width makes
-	// the whole list jump.
-	//
-	// A FAILURE SAYS SO. "Copied" over a clipboard that did not take it is
-	// worse than no button at all -- the host pastes an hour-old list into the
-	// channel and never finds out why.
-	function copyMark(cell, btn, state) {
-		var old = cell.querySelector('.nwi-copy-said');
-		if (old) cell.removeChild(old);
-		btn.className = state ? 'nwi-copy nwi-copy-' + state : 'nwi-copy';
-		if (!state) return;
-		var span = el('span', 'nwi-copy-said '
-			+ (state === 'ok' ? 'nwi-copied' : 'nwi-warnline'),
-			state === 'ok' ? ' Copied' : ' Not copied \u2014 select it by hand');
-		cell.appendChild(span);
-	}
 
-	var copied = { key: '', when: 0, ok: false };
-	var COPIED_FOR = 2200;
 
-	// THE MARK IS WORKED OUT FROM WHAT IT IS GIVEN, not from the variable
-	// above. The variable is state the page owns and a test cannot reach, so a
-	// check against it could only assert that nothing has happened yet -- see
-	// the hollow version of this that was written first. Passed in, the rule
-	// itself is checkable: which key, how long ago, and which answer.
-	function copiedMark(mark, key, now) {
-		if (!mark || !key || key !== mark.key) return '';
-		if ((now - mark.when) > COPIED_FOR) return '';
-		return mark.ok ? 'ok' : 'no';
-	}
 
-	function copiedState(key, now) {
-		return copiedMark(copied, key, now);
-	}
 
 	if (typeof module !== 'undefined' && module.exports) {
+		// The generic helpers are nwi_common.js's to export, not this file's:
+		// re-exporting them here would give the suite two names for one
+		// function, and a test that passed against the copy it happened to
+		// import.
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
-			countWord: countWord, REMOVABLE: REMOVABLE, canRemove: canRemove,
+			REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
-			sentMany: sentMany,
-			copyList: copyList, copiedMark: copiedMark,
-			COPIED_FOR: COPIED_FOR,
 			CHANNELS: CHANNELS, typingIn: typingIn,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
@@ -381,31 +290,6 @@
 	var polling = false;
 	var timer = null;
 
-	function ask(what, arg, value, then) {
-		var url = '/nwi_api.ash?pwd=' + encodeURIComponent(root.nwiPwd);
-		if (what) url += '&do=' + encodeURIComponent(what);
-		if (arg !== undefined && arg !== null && arg !== '') {
-			url += '&arg=' + encodeURIComponent(arg);
-		}
-		if (value !== undefined && value !== null) {
-			url += '&value=' + encodeURIComponent(value);
-		}
-		var req = new XMLHttpRequest();
-		req.open('GET', url, true);
-		req.onreadystatechange = function () {
-			if (req.readyState !== 4) return;
-			var answer;
-			try {
-				answer = JSON.parse(req.responseText);
-			} catch (e) {
-				// KoLmafia serves a relay script that will not compile as an
-				// empty response, so this is the shape a broken install takes.
-				answer = { ok: false, error: 'The script did not answer. Is it installed?' };
-			}
-			then(answer);
-		};
-		req.send();
-	}
 
 	function poll() {
 		if (moving || polling) return;
@@ -476,57 +360,15 @@
 		rowMove('set', name, value);
 	}
 
-	// --- Drawing ----------------------------------------------------------------
-
-	function el(tag, cls, text) {
-		var node = document.createElement(tag);
-		if (cls) node.className = cls;
-		if (text !== undefined) node.textContent = text;
-		return node;
-	}
 
 	function setStatus(text) {
 		var at = document.getElementById('nwi-stage');
 		if (at) at.textContent = text;
 	}
 
-	// --- A section box -------------------------------------------------------
-	//
-	// KoL's blue bar over a blue-bordered body, as a <details> so that tapping
-	// the bar folds the section -- see nwi_relay.css for the markup it is
-	// imitating and why it is not a table.
-	//
-	// WHICH SECTIONS ARE FOLDED IS REMEMBERED HERE, and it has to be: this
-	// page redraws its whole body every three seconds, so a section the host
-	// folded would unfold itself on the next poll and the folding would be
-	// useless. Kept by title, in memory only -- reopening the page opens
-	// everything again, which is the right default for a console whose point
-	// is to show the state of a game.
-	var folded = {};
 
-	function box(into, title, cls) {
-		var outer = el('details', 'nwi-box' + (cls ? ' ' + cls : ''));
-		outer.open = !folded[title];
-		outer.appendChild(el('summary', null, title));
-		outer.addEventListener('toggle', function () {
-			folded[title] = !outer.open;
-		});
-		var body = el('div', 'nwi-box-body');
-		outer.appendChild(body);
-		into.appendChild(outer);
-		return body;
-	}
 
-	// The line a section says about itself, first thing in its body.
-	function note(into, text, cls) {
-		into.appendChild(el('p', cls || 'nwi-box-note', text));
-	}
 
-	function button(label, onClick, cls) {
-		var b = el('button', 'nwi-btn' + (cls ? ' ' + cls : ''), label);
-		b.onclick = onClick;
-		return b;
-	}
 
 	function drawMoves(into, s) {
 		var stage = stageOf(s.phase);
@@ -771,7 +613,7 @@
 			// a button would say the last announcement a second time.
 			btn.onclick = function () {
 				copyText(names, function (ok) {
-					copied = { key: c.item, when: Date.now(), ok: ok };
+					markCopied(c.item, ok);
 					copyMark(cell, btn, ok ? 'ok' : 'no');
 					// Cleared on a timer as well, because a finished game stops
 					// changing and no poll would clear it.

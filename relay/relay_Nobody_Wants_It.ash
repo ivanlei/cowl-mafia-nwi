@@ -11,6 +11,12 @@
 // rendered server-side would show whatever was true when it was asked for.
 // The one thing inlined here is the password hash, which every move has to
 // carry back.
+//
+// THE HISTORY IS NOT ON THIS PAGE. "Every game so far" used to be a folded
+// section here; it is relay_Nobody_Wants_It_History.ash now, for the reason
+// that section was folded in the first place -- it reads every game's file on
+// the server, and this page asks the endpoint for everything every three
+// seconds.
 
 import <nwi_assets.ash>
 
@@ -43,7 +49,10 @@ void main() {
 	out.append("<div id='nwi-settings'></div>\n");
 	out.append("</div>\n");
 
-	// At the end of <body>, and in order: nwi_relay.js reads nwiPwd at load.
+	// At the end of <body>, and in order: nwi_common.js first, because
+	// nwi_relay.js aliases root.nwiUI at load and throws without it; and both
+	// read nwiPwd, which the <script> above has already set.
+	out.append(nwiScript("nwi_common.js"));
 	out.append(nwiScript("nwi_relay.js"));
 	out.append("</body></html>\n");
 	out.write();
