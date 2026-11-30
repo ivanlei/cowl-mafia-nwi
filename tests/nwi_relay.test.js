@@ -59,7 +59,7 @@ ORDER.forEach((stage, i) => {
 		// The two ends of the machine both lead to a new game, which is the
 		// one transition that is not a step along the line.
 		check(`${stage} leads to a new game`, s.out.to, 'open');
-		check(`${stage} asks how long signups run for`, s.out.arg, 'minutes');
+		check(`${stage} says how long signups will run for`, s.out.shows, 'minutes');
 		return;
 	}
 	// The move's name is the stage it reaches, except for the two the server
@@ -261,9 +261,10 @@ check('and no two share one',
 //
 // So a region holding a focused TEXT field is left alone. The over-correction
 // -- leaving a region alone for any focus at all -- is the worse bug, and the
-// button case below is the one that catches it: pressing "Open signups"
-// leaves focus on that button, and freezing the moves row then would stop the
-// page ever showing the stage it just moved to.
+// button case below is the one that catches it: the roster's buttons sit in a
+// region that IS guarded, and pressing one leaves the focus on it, so a guard
+// that answered to a button would freeze that region for as long as the host
+// did not click elsewhere.
 
 var box = {contains: function (n) { return n && n.inside; }};
 var outside = {inside: false, tagName: 'INPUT', type: 'text'};
@@ -271,7 +272,9 @@ var outside = {inside: false, tagName: 'INPUT', type: 'text'};
 check('a text field being typed in stops the repaint',
 	nwi.typingIn(box, {inside: true, tagName: 'INPUT', type: 'text'}), true);
 
-check('a number field too -- the minutes box is one',
+// Several of the Settings box's rows are number fields -- the player cap, the
+// signup length, the typo allowance -- and they blur like any other.
+check('a number field too',
 	nwi.typingIn(box, {inside: true, tagName: 'INPUT', type: 'number'}), true);
 
 check('and a textarea',
