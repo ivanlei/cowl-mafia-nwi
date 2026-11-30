@@ -67,13 +67,43 @@ string nwiGameFile() {
 // One line, appended. Everything that changes the game goes through here, so
 // there is one place that knows the file's shape and one place that strips
 // what would break it.
+// A CARRIAGE RETURN ENDS A LINE TOO, which this did not know and which is the
+// whole of the bug it used to have.
+//
+// The record is one key, a tab, a value, a newline -- so a tab or a newline in
+// either half was already dropped. KoLmafia reads it back with file_to_map(),
+// which goes through FileUtilities.readData() and a BufferedReader, and
+// readLine() ends a line on "\r" as readily as on "\n". So a lone carriage
+// return in a VALUE did not make an odd-looking row, it made TWO rows, and the
+// second one was whatever came after it.
+//
+// Measured rather than reasoned about. Three lines written, one of them
+// carrying "hi\rphase<tab>done", and file_to_map handed back FOUR rows:
+//
+//     [phase] = [done|1|]          <- nobody wrote this
+//     [pick:attacker] = [0|hi]
+//
+// That is any key at all -- `phase`, `sent:somebody`, `shelf:1:308` -- written
+// into the game record by whoever typed the value, and file_to_map keeps the
+// LAST value for a repeated key.
+//
+// Nothing can reach here with one today: nwiSaidClean() takes a player's words
+// at the door and a carriage return is not on its allow list. This is the
+// second lock, on the writer itself, because the door is a thing somebody has
+// to remember and this is not -- the next nwiWrite() call added to this file
+// is safe without its author knowing any of the above.
+string nwiRecordSafe(string text) {
+	return text.replace_string("\t", " ").replace_string("\n", " ")
+		.replace_string("\r", " ");
+}
+
 void nwiWrite(string key, string value) {
 	string id = nwiGameId();
 	if (id == "") return;
 	buffer line;
-	line.append(key.replace_string("\t", " ").replace_string("\n", " "));
+	line.append(nwiRecordSafe(key));
 	line.append("\t");
-	line.append(value.replace_string("\t", " ").replace_string("\n", " "));
+	line.append(nwiRecordSafe(value));
 	line.append("\n");
 	append_buffer_to_file(line, "data/" + nwiGameFile(id));
 }

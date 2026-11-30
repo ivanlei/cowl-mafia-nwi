@@ -197,6 +197,40 @@ void main() {
 	// "pie-man" would stop being "pie man" to the matcher.
 	checkInt("the length does not change", nwiSaidClean("a{b}c").length(), 5);
 
+	// --- Nothing a player types may become a record row ------------------------
+	//
+	// THE ONE THAT WAS REAL. The game record is key<tab>value<newline>, and
+	// nwiWrite() dropped a tab and a newline from both halves. It did not drop
+	// a CARRIAGE RETURN -- and KoLmafia reads the file back through
+	// BufferedReader.readLine(), which ends a line on "\r" as readily as on
+	// "\n". So a value carrying one did not make an odd row, it made two.
+	//
+	// Measured: three lines written, one carrying "hi\rphase<tab>done", and
+	// file_to_map() handed back FOUR rows, the extra one being [phase] =
+	// [done]. That is any key at all written into the record by whoever typed
+	// the value, and file_to_map keeps the LAST value for a repeated key.
+	//
+	// Checked at BOTH locks, because they fail differently: the door is a
+	// thing somebody has to remember to use and the writer is not.
+	string forge = "whet stone\rphase\tdone";
+	check("the door takes the carriage return out",
+		nwiSaidClean(forge), "whet stone phase done");
+	check("and so does the writer, on its own",
+		nwiRecordSafe(forge), "whet stone phase done");
+	check("the writer drops a newline too", nwiRecordSafe("a\nb"), "a b");
+	check("and a tab, which is the field separator", nwiRecordSafe("a\tb"), "a b");
+
+	// A KEY IS AS DANGEROUS AS A VALUE -- nwiWrite() cleans both, since a key
+	// carrying a tab writes a row whose value starts early.
+	check("a key cannot carry a separator either",
+		nwiRecordSafe("pick:some\tone"), "pick:some one");
+
+	// AND NOTHING IS LEFT THAT WOULD BREAK THE CONSOLE. A raw control
+	// character inside a JSON string is not valid JSON, and the page answers a
+	// parse failure with "The script did not answer. Is it installed?" -- so
+	// one character in a nickname took the console out and blamed the install.
+	check("a nickname cannot carry one", nwiCleanNick("Bir\rdy"), "Bir dy");
+
 	if (failures == 0) print("nwi_nick: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
 }
