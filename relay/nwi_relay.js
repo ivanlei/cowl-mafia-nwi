@@ -996,7 +996,7 @@
 		 ['nwiSignupMinutes', 'Signups run for (minutes)', String(s.signupMinutes)],
 		 ['nwiAnnounceEvery', 'Say it again every (minutes, 0 = only the final)',
 			String(s.announceEvery)],
-		 ['nwiNudgeAfterMinutes', 'Quiet before a nudge (minutes, 0 = at once)',
+		 ['nwiNudgeAfterMinutes', 'Quiet before a nudge for picks (minutes, 0 = at once)',
 			String(s.nudgeAfter)],
 		 ['nwiTypoMax', 'Letters a pick may be wrong (0 = exact only)', String(s.typoMax)],
 		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)]
