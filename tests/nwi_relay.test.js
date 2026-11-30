@@ -23,6 +23,11 @@
 
 const assert = require('assert');
 const nwi = require('../relay/nwi_relay.js');
+// For its heading only. The headings rule below is a house rule about every
+// bar and heading a host reads, not about this file's own strings, so it has
+// to reach the history page's one too -- it was TITLES.history until that
+// section became its own page.
+const hist = require('../relay/nwi_history.js');
 
 let bad = 0;
 const check = (label, got, want) => {
@@ -168,7 +173,8 @@ check('none due, no label', nwi.warningLabel(0), '');
 // AND IT IS IN TITLE CASE. Sentence case is what anybody reaches for while
 // writing the string; nobody arrives at title case by accident.
 
-const BARS = Object.keys(nwi.TITLES).map((k) => nwi.TITLES[k]);
+const BARS = Object.keys(nwi.TITLES).map((k) => nwi.TITLES[k])
+	.concat([hist.HEADING]);
 
 check('there are bars to check', BARS.length > 0, true);
 
@@ -202,11 +208,6 @@ check('sentence case is caught', titleCased('Nobody gets these'), false);
 check('a capitalised joining word is caught', titleCased('The Prize Of The Shelf'), false);
 check('a lower joining word in the middle is fine', titleCased('The Prize of the Shelf'), true);
 check('a joining word that opens a title is fine', titleCased('The Prize Shelf'), true);
-
-// --- Counts in words --------------------------------------------------------
-//
-// Every count moved off the bars and into the notes, and the note is a
-// sentence, so "1 players" and "2 spot(s)" both have to be impossible.
 
 // --- The channels a host may announce in -------------------------------------
 //
@@ -291,107 +292,6 @@ check('nor a field somewhere else on the page',
 
 check('nothing focused, nothing to protect', nwi.typingIn(box, null), false);
 check('and no region is not a region', nwi.typingIn(null, outside), false);
-
-check('one is singular', nwi.countWord(1, 'player'), '1 player');
-check('two is plural', nwi.countWord(2, 'player'), '2 players');
-check('none is plural', nwi.countWord(0, 'prize'), '0 prizes');
-
-// --- How many of a prize went ------------------------------------------------
-//
-// THE ROW IS THE ONLY RECORD OF IT. A prize that went short on 2026-11-29 --
-// one of a stack of thirty -- left `ok|11107` behind, which is byte for byte
-// what a correct send leaves, so the page could not show the host the one
-// number that was wrong. The row now ends in the count and this is what the
-// winners list reads off it.
-
-check('a stack says how many went', nwi.sentMany('ok|11107|30'), ' \u00d730');
-check('a dry run says it too', nwi.sentMany('dry|3046|4'), ' \u00d74');
-
-// A SINGLE PRIZE SAYS NOTHING. Most prizes are one of a thing, and "sent x1"
-// on every row is how the one saying x30 stops being noticed.
-check('one of a thing is just sent', nwi.sentMany('ok|11107|1'), '');
-
-// A GAME FROM BEFORE THE COUNT EXISTED has a two-field row, and the honest
-// answer there is to say nothing rather than to guess -- guessing 1 would have
-// invented the exact wrong number for the stacks this change is about.
-check('a row from before says nothing', nwi.sentMany('ok|11107'), '');
-check('and neither does a missing one', nwi.sentMany(''), '');
-check('nor a null', nwi.sentMany(null), '');
-check('nor a count that is not a number', nwi.sentMany('ok|11107|lots'), '');
-check('nor nought', nwi.sentMany('failed|11107|0'), '');
-
-// --- Copying the losers ------------------------------------------------------
-//
-// The host writes the story out of the "Nobody Gets These" box, so the names
-// are a button that puts the comma list on the clipboard.
-
-// WHAT IS COPIED IS WHAT IS ON SCREEN -- the nicknames, not the KoL names. A
-// copy that quietly differs from the thing that was clicked is a trap.
-check('the shown names are what gets copied',
-	nwi.copyList({ who: 'Alder, Dovetail', shown: 'Al, Dove' }), 'Al, Dove');
-// The page is cached by the relay browser and can be a version ahead of the
-// scripts answering it, so a row without `shown` still copies something.
-check('a row from an older server still copies',
-	nwi.copyList({ who: 'Alder, Dovetail' }), 'Alder, Dovetail');
-check('and nothing at all copies nothing', nwi.copyList(null), '');
-check('nor does an empty row', nwi.copyList({}), '');
-
-// THE MARK HAS TO SURVIVE A REPAINT. The page redraws every three seconds, so
-// a flash written onto a node is wiped by the next poll -- which meant the
-// host saw "Copied" for whatever was left of the tick, sometimes nothing. The
-// draw reads this instead.
-const NOW = 1000000;
-const JUST = { key: 'whet stone', when: NOW - 100, ok: true };
-
-check('the row that was clicked says it copied',
-	nwi.copiedMark(JUST, 'whet stone', NOW), 'ok');
-// ONLY that row. Two groups can want the same names and the mark belongs to
-// the one that was pressed.
-check('and no other row does', nwi.copiedMark(JUST, 'pie crust', NOW), '');
-
-// A FAILURE SAYS SO. "Copied" over a clipboard that did not take it is worse
-// than no button at all -- the host pastes an hour-old list into the channel
-// and never finds out why.
-check('a copy that failed says that instead',
-	nwi.copiedMark({ key: 'whet stone', when: NOW - 100, ok: false }, 'whet stone', NOW),
-	'no');
-
-// IT GOES AWAY ON ITS OWN. A finished game stops changing, so nothing would
-// repaint the mark away; the age is what clears it, not a poll.
-check('an old mark has gone',
-	nwi.copiedMark({ key: 'whet stone', when: NOW - 9000, ok: true }, 'whet stone', NOW), '');
-check('right up to the edge it is still there',
-	nwi.copiedMark({ key: 'x', when: NOW - (nwi.COPIED_FOR - 1), ok: true }, 'x', NOW), 'ok');
-check('and just past it, gone',
-	nwi.copiedMark({ key: 'x', when: NOW - (nwi.COPIED_FOR + 1), ok: true }, 'x', NOW), '');
-
-check('nothing marked, nothing said', nwi.copiedMark(null, 'x', NOW), '');
-check('and a row with no name never matches', nwi.copiedMark(JUST, '', NOW), '');
-
-// --- Finding a player by either name -----------------------------------------
-//
-// A player is listed under what the host calls them, so a host typing the name
-// they just read in chat was finding nothing at all. `alt` carries KoL's own
-// name and is matched the same way.
-
-check('a prize row copies the shown names',
-	nwi.copyList({ who: 'Dr Ragon, Skent', shown: 'DocR, Master Skent' }),
-	'DocR, Master Skent');
-
-// The ranking is what makes a cross-name match usable rather than merely
-// possible: a prefix on EITHER name beats a substring on either.
-check('a prefix on the nickname sorts first',
-	nwi.rankNames([{ name: 'DocR', alt: 'Dr Ragon', n: 1 },
-		{ name: 'Birdy', alt: 'amoebalady', n: 9 }], 'd')[0].name, 'DocR');
-check('a prefix on the KoL name counts the same',
-	nwi.rankNames([{ name: 'Birdy', alt: 'amoebalady', n: 9 },
-		{ name: 'DocR', alt: 'Dr Ragon', n: 1 }], 'amoeb')[0].name, 'Birdy');
-check('and the KoL name finds them with no letters in common',
-	nwi.rankNames([{ name: 'DocR', alt: 'Dr Ragon', n: 1 }], 'ragon').length, 1);
-check('somebody matching neither is not offered',
-	nwi.rankNames([{ name: 'DocR', alt: 'Dr Ragon', n: 1 }], 'zzz').length, 0);
-// With no alt at all -- an item, which has only the one name.
-check('one name still works', nwi.rankNames([{ name: 'pie crust', n: 3 }], 'pie').length, 1);
 
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

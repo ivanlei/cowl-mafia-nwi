@@ -17,6 +17,22 @@
 (function (root) {
 	'use strict';
 
+	// FROM nwi_common.js, which the page loads first. Aliased rather than
+	// reached through `ui.` at every call site: el() appears 68 times below
+	// and `ui.el(...)` would be 68 pieces of noise about where a function
+	// lives. See nwi_common.js for why these are not simply in this file.
+	// node has no window to have loaded it onto, so it asks for the file
+	// directly; a browser has it on root already and never reaches require.
+	var ui = root.nwiUI;
+	if (!ui && typeof require !== 'undefined') ui = require('./nwi_common.js');
+	if (!ui) throw new Error('nwi_relay.js: load nwi_common.js first');
+	var el = ui.el, box = ui.box, note = ui.note, button = ui.button;
+	var countWord = ui.countWord, sentMany = ui.sentMany, folded = ui.folded;
+	var copyText = ui.copyText, copyMark = ui.copyMark, copyList = ui.copyList;
+	var copiedState = ui.copiedState, markCopied = ui.markCopied;
+	var COPIED_FOR = ui.COPIED_FOR;
+	var ask = ui.ask;
+
 	// --- What a stage offers ------------------------------------------------
 	//
 	// One row per stage: the moves, in the order a host makes them, and which
@@ -147,14 +163,9 @@
 		shelf: 'The Prize Shelf',
 		contested: 'Nobody Gets These',
 		winners: 'Winners',
-		settings: 'Settings',
-		history: 'Every Game So Far'
+		settings: 'Settings'
 	};
 
-	// "1 player", "2 players" -- so that no bar or note ever reads "spot(s)".
-	function countWord(n, word) {
-		return n + ' ' + word + (n === 1 ? '' : 's');
-	}
 
 	// --- The channels a host may announce in -------------------------------------
 	//
@@ -243,163 +254,22 @@
 		return due + ' minute warning is due';
 	}
 
-	// HOW MANY WENT, off the record's own row, as " \u00d730".
-	//
-	// The row is "ok|11107|30": state, item id, and how big the send was. A
-	// row from before 2026-11-29 has only two fields and a single prize has
-	// nothing worth saying, so both come back empty rather than as "\u00d71"
-	// -- a host scanning the winners list wants the surprising number to be
-	// the only one on it.
-	function sentMany(row) {
-		var bits = String(row || '').split('|');
-		if (bits.length < 3) return '';
-		var many = parseInt(bits[2], 10);
-		if (!(many > 1)) return '';
-		return ' \u00d7' + many;
-	}
 
-	// --- Copying a list of names ---------------------------------------------
-	//
-	// WHAT GOES ON THE CLIPBOARD for one contested prize: the names as the
-	// host says them, which is what the row prints. `shown` is the server's
-	// nicknamed list and `who` its KoL one; the fallback is there because a
-	// page is cached by the relay browser and may be a version ahead of the
-	// scripts answering it.
-	function copyList(row) {
-		if (!row) return '';
-		return String(row.shown || row.who || '');
-	}
 
-	// A NON-SECURE CONTEXT IS NOT THE ONLY WAY THIS FAILS. The relay browser
-	// serves from http://127.0.0.1, which IS a secure context, so
-	// navigator.clipboard is usually there -- but it is absent in some
-	// WKWebViews and refuses without a user gesture in others, and this page
-	// is read in a WKWebView as often as not. So the old execCommand route is
-	// kept as a fallback and the caller is told WHICH happened, because a
-	// button that says "Copied" when nothing was copied is worse than one that
-	// admits it.
-	function copyFallback(text) {
-		try {
-			var ta = document.createElement('textarea');
-			ta.value = text;
-			ta.setAttribute('readonly', '');
-			// Off-screen rather than hidden: a display:none textarea cannot be
-			// selected, and an unselected one copies nothing.
-			ta.style.position = 'fixed';
-			ta.style.top = '0';
-			ta.style.opacity = '0';
-			document.body.appendChild(ta);
-			ta.select();
-			ta.setSelectionRange(0, text.length);
-			var ok = document.execCommand('copy');
-			document.body.removeChild(ta);
-			return ok;
-		} catch (e) {
-			return false;
-		}
-	}
 
-	function copyText(text, then) {
-		if (!text) { then(false); return; }
-		if (navigator.clipboard && navigator.clipboard.writeText) {
-			navigator.clipboard.writeText(text).then(
-				function () { then(true); },
-				function () { then(copyFallback(text)); });
-			return;
-		}
-		then(copyFallback(text));
-	}
 
-	// WHICH ROW SAYS IT COPIED, AND FOR HOW LONG.
-	//
-	// Kept out here rather than on the element, because the page repaints
-	// every three seconds and a flash written onto a node is wiped by the next
-	// poll -- which in practice meant the host saw "Copied" for whatever was
-	// left of the current tick, sometimes nothing at all. The draw reads this,
-	// so a repaint puts the flash back instead of taking it away. Same reason
-	// `folded` lives out here.
-	// THE NAMES STAY PUT and the word goes beside them. A button whose label
-	// is replaced by "Copied" throws away the thing the host was reading,
-	// which is the names they clicked for; and a row that changes width makes
-	// the whole list jump.
-	//
-	// A FAILURE SAYS SO. "Copied" over a clipboard that did not take it is
-	// worse than no button at all -- the host pastes an hour-old list into the
-	// channel and never finds out why.
-	function copyMark(cell, btn, state) {
-		var old = cell.querySelector('.nwi-copy-said');
-		if (old) cell.removeChild(old);
-		btn.className = state ? 'nwi-copy nwi-copy-' + state : 'nwi-copy';
-		if (!state) return;
-		var span = el('span', 'nwi-copy-said '
-			+ (state === 'ok' ? 'nwi-copied' : 'nwi-warnline'),
-			state === 'ok' ? ' Copied' : ' Not copied \u2014 select it by hand');
-		cell.appendChild(span);
-	}
 
-	var copied = { key: '', when: 0, ok: false };
-	var COPIED_FOR = 2200;
 
-	// THE MARK IS WORKED OUT FROM WHAT IT IS GIVEN, not from the variable
-	// above. The variable is state the page owns and a test cannot reach, so a
-	// check against it could only assert that nothing has happened yet -- see
-	// the hollow version of this that was written first. Passed in, the rule
-	// itself is checkable: which key, how long ago, and which answer.
-	function copiedMark(mark, key, now) {
-		if (!mark || !key || key !== mark.key) return '';
-		if ((now - mark.when) > COPIED_FOR) return '';
-		return mark.ok ? 'ok' : 'no';
-	}
 
-	function copiedState(key, now) {
-		return copiedMark(copied, key, now);
-	}
-
-	// EITHER NAME FINDS THEM. A player is listed under what the host calls
-	// them, and a host typing the name they just read in chat was finding
-	// nothing at all -- so `alt` carries KoL's own name and is matched the
-	// same way. An item has no alt: it has only the one name.
-	//
-	// WHICHEVER NAME MATCHED is what the prefix ranking is about, so typing
-	// "ragon" ranks "DocR" by where it hit in "Dr Ragon" and not by the word
-	// on the button. A prefix match ranks above a substring one, which is not
-	// a nicety: two items on record are named "1" and "0", so typing "1"
-	// otherwise buries every item whose name merely contains a 1.
-	//
-	// Out here rather than inside the finder because a rule buried in a
-	// closure can only be checked by driving a browser, and this one has four
-	// cases that a test should be able to state in a line each.
-	function nameHit(o, q) {
-		var i = o.name.toLowerCase().indexOf(q);
-		if (i >= 0) return i;
-		if (!o.alt) return -1;
-		var j = o.alt.toLowerCase().indexOf(q);
-		return j < 0 ? -1 : j;
-	}
-
-	function rankNames(options, typed) {
-		var q = String(typed || '').toLowerCase();
-		return options.filter(function (o) {
-			return nameHit(o, q) >= 0;
-		}).sort(function (a, b) {
-			var ap = nameHit(a, q) === 0 ? 0 : 1;
-			var bp = nameHit(b, q) === 0 ? 0 : 1;
-			if (ap !== bp) return ap - bp;
-			// Then whoever has more of them: a player with nine games is more
-			// likely the one being looked for than one with a single game.
-			if (a.n !== b.n) return b.n - a.n;
-			return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
-		}).slice(0, 40);
-	}
 
 	if (typeof module !== 'undefined' && module.exports) {
+		// The generic helpers are nwi_common.js's to export, not this file's:
+		// re-exporting them here would give the suite two names for one
+		// function, and a test that passed against the copy it happened to
+		// import.
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
-			countWord: countWord, REMOVABLE: REMOVABLE, canRemove: canRemove,
+			REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
-			sentMany: sentMany,
-			copyList: copyList, copiedMark: copiedMark,
-			rankNames: rankNames,
-			COPIED_FOR: COPIED_FOR,
 			CHANNELS: CHANNELS, typingIn: typingIn,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
@@ -420,31 +290,6 @@
 	var polling = false;
 	var timer = null;
 
-	function ask(what, arg, value, then) {
-		var url = '/nwi_api.ash?pwd=' + encodeURIComponent(root.nwiPwd);
-		if (what) url += '&do=' + encodeURIComponent(what);
-		if (arg !== undefined && arg !== null && arg !== '') {
-			url += '&arg=' + encodeURIComponent(arg);
-		}
-		if (value !== undefined && value !== null) {
-			url += '&value=' + encodeURIComponent(value);
-		}
-		var req = new XMLHttpRequest();
-		req.open('GET', url, true);
-		req.onreadystatechange = function () {
-			if (req.readyState !== 4) return;
-			var answer;
-			try {
-				answer = JSON.parse(req.responseText);
-			} catch (e) {
-				// KoLmafia serves a relay script that will not compile as an
-				// empty response, so this is the shape a broken install takes.
-				answer = { ok: false, error: 'The script did not answer. Is it installed?' };
-			}
-			then(answer);
-		};
-		req.send();
-	}
 
 	function poll() {
 		if (moving || polling) return;
@@ -515,57 +360,15 @@
 		rowMove('set', name, value);
 	}
 
-	// --- Drawing ----------------------------------------------------------------
-
-	function el(tag, cls, text) {
-		var node = document.createElement(tag);
-		if (cls) node.className = cls;
-		if (text !== undefined) node.textContent = text;
-		return node;
-	}
 
 	function setStatus(text) {
 		var at = document.getElementById('nwi-stage');
 		if (at) at.textContent = text;
 	}
 
-	// --- A section box -------------------------------------------------------
-	//
-	// KoL's blue bar over a blue-bordered body, as a <details> so that tapping
-	// the bar folds the section -- see nwi_relay.css for the markup it is
-	// imitating and why it is not a table.
-	//
-	// WHICH SECTIONS ARE FOLDED IS REMEMBERED HERE, and it has to be: this
-	// page redraws its whole body every three seconds, so a section the host
-	// folded would unfold itself on the next poll and the folding would be
-	// useless. Kept by title, in memory only -- reopening the page opens
-	// everything again, which is the right default for a console whose point
-	// is to show the state of a game.
-	var folded = {};
 
-	function box(into, title, cls) {
-		var outer = el('details', 'nwi-box' + (cls ? ' ' + cls : ''));
-		outer.open = !folded[title];
-		outer.appendChild(el('summary', null, title));
-		outer.addEventListener('toggle', function () {
-			folded[title] = !outer.open;
-		});
-		var body = el('div', 'nwi-box-body');
-		outer.appendChild(body);
-		into.appendChild(outer);
-		return body;
-	}
 
-	// The line a section says about itself, first thing in its body.
-	function note(into, text, cls) {
-		into.appendChild(el('p', cls || 'nwi-box-note', text));
-	}
 
-	function button(label, onClick, cls) {
-		var b = el('button', 'nwi-btn' + (cls ? ' ' + cls : ''), label);
-		b.onclick = onClick;
-		return b;
-	}
 
 	function drawMoves(into, s) {
 		var stage = stageOf(s.phase);
@@ -810,7 +613,7 @@
 			// a button would say the last announcement a second time.
 			btn.onclick = function () {
 				copyText(names, function (ok) {
-					copied = { key: c.item, when: Date.now(), ok: ok };
+					markCopied(c.item, ok);
 					copyMark(cell, btn, ok ? 'ok' : 'no');
 					// Cleared on a timer as well, because a finished game stops
 					// changing and no poll would clear it.
@@ -1218,485 +1021,6 @@
 			: 'Said today: ' + s.sentToday));
 	}
 
-	// --- Every game so far ---------------------------------------------------
-	//
-	// NOT PART OF THE POLL, and this is the whole reason it is written the way
-	// it is. draw() runs every three seconds and rebuilds what it touches; the
-	// history is 37 games today and opens every one of their files on the
-	// server, so it must not ride along. It has its own request, its own
-	// container that draw() never touches, and it is asked for ONCE -- when
-	// the host first opens the section.
-	//
-	// That also fixes a second thing for free: a box rebuilt every three
-	// seconds cannot hold a text field, because the repaint eats what is being
-	// typed into it. The settings box needs typingIn() to survive that. This
-	// one has a search field in it and needs nothing, because nothing repaints
-	// it.
-	var history = null;        // the answer, once it has been asked for
-	var historyAsking = false;
-	var historyWhy = '';
-	var hView = 'games';       // games | item | player
-	var hGame = null;          // which game is open, by id
-	var hItem = null;
-	var hPlayer = null;
-
-	function drawHistory() {
-		var at = document.getElementById('nwi-history');
-		if (!at) return;
-		at.innerHTML = '';
-		if (!(TITLES.history in folded)) folded[TITLES.history] = true;
-		var body = box(at, TITLES.history);
-		// The bar's own toggle is what asks for the data: opening the section
-		// is the host saying they want it, and until then this costs nothing.
-		at.querySelector('.nwi-box').addEventListener('toggle', function () {
-			if (!folded[TITLES.history]) askHistory();
-		});
-
-		if (historyAsking) { note(body, 'Reading every game\u2026'); return; }
-		if (historyWhy) { note(body, historyWhy, 'nwi-warnline'); return; }
-		if (!history) { note(body, 'Open this to read the games on record.'); return; }
-		if (!history.games.length) { note(body, 'No games on record yet.'); return; }
-
-		var tabs = el('div', 'nwi-tabs');
-		[['games', 'Games'], ['item', 'By Item'], ['player', 'By Player']]
-			.forEach(function (t) {
-				var b = button(t[1], function () { hView = t[0]; drawHistory(); });
-				b.setAttribute('aria-pressed', hView === t[0] ? 'true' : 'false');
-				tabs.appendChild(b);
-			});
-		body.appendChild(tabs);
-
-		var again = button('Read them again', function () {
-			history = null;
-			askHistory();
-		}, 'nwi-quiet-btn');
-		tabs.appendChild(again);
-
-		if (hView === 'games') hGames(body);
-		else if (hView === 'item') hByItem(body);
-		else hByPlayer(body);
-	}
-
-	function askHistory() {
-		if (history || historyAsking) return;
-		historyAsking = true;
-		historyWhy = '';
-		drawHistory();
-		ask('history', null, null, function (answer) {
-			historyAsking = false;
-			if (!answer || !answer.ok) {
-				historyWhy = (answer && answer.error) || 'The games could not be read.';
-			} else {
-				history = answer;
-			}
-			drawHistory();
-		});
-	}
-
-	// THREE OUTCOMES AND NOT TWO. Won, contested so nobody gets it, and
-	// nobody picked it at all -- and the third is the commonest by a long way.
-	// Colouring it as a loss would read as half the history having gone wrong,
-	// when nobody lost those at all.
-	var H_OUT = {
-		won: 'won',
-		nobody: 'nobody',
-		unwanted: 'unwanted'
-	};
-
-	function hCount(g, which) {
-		var n = 0;
-		g.prizes.forEach(function (p) { if (p.outcome === which) n++; });
-		return n;
-	}
-
-	// A prize row, in whichever view. The quantity is said only when it is not
-	// one: most prizes are one of a thing and "x1" on every row is how the one
-	// saying x30 stops being noticed.
-	// `when` puts a date in front, for the views that list one prize from each
-	// of many games. `mine` is the player being looked at, if any: their own
-	// name comes out of the pickers, because a row on their own page that
-	// reads "Skent" when you searched for Skent says nothing -- what is worth
-	// the column is who ELSE wanted it.
-	// `how` is {when, mine, noItem}:
-	//   when   -- a date in front, for the views that list one prize out of
-	//             each of many games;
-	//   mine   -- the player being looked at. Their own name comes out of the
-	//             pickers, because a row on their own page that reads "Skent"
-	//             when you searched for Skent says nothing: what is worth the
-	//             column is who ELSE wanted it;
-	//   noItem -- the item is the thing that was searched for, so printing it
-	//             on all eighteen of its own rows is a column of one repeated
-	//             word.
-	function hPrizeRow(table, p, how) {
-		how = how || {};
-		var tr = el('tr', p.outcome);
-		// HOW MANY GOES WITH THE NAME, "spice melange x5", because that is
-		// what it is about -- in its own column at the far left it sat two
-		// cells away from the thing it counted, with a date in between.
-		//
-		// It keeps that column only where there is no name for it to follow:
-		// By Item hides the item, since it is the thing that was searched for.
-		if (how.noItem) {
-			tr.appendChild(el('td', 'nwi-qty', p.qty > 1 ? '\u00d7' + p.qty : ''));
-		}
-		if (how.when !== undefined) tr.appendChild(el('td', 'nwi-hwhen', how.when));
-
-		// WHAT THEY WON, and not only that they won. This cell used to be
-		// replaced by the date in both of the searching views, so a player's
-		// page listed ten games and never once said what was in them.
-		if (!how.noItem) {
-			var what = el('td', 'nwi-hitem');
-			what.appendChild(document.createTextNode(p.item));
-			// Said only when it is not one: most prizes are one of a thing and
-			// "x1" on every row is how the row saying x30 stops being noticed.
-			if (p.qty > 1) {
-				what.appendChild(el('span', 'nwi-qty-in', ' \u00d7' + p.qty));
-			}
-			if (p.qty === 0) {
-				what.appendChild(el('span', 'nwi-quiet', ' (not on the final shelf)'));
-			}
-			tr.appendChild(what);
-		}
-
-		var who = el('td', 'nwi-hwho');
-		var mine = how.mine;
-		if (mine) {
-			var others = (p.shown || '').split(', ').filter(function (n) {
-				return n && n !== mine;
-			});
-			if (others.length) {
-				who.appendChild(el('span', 'nwi-quiet', 'also ' + others.join(', ')));
-			} else {
-				who.appendChild(el('span', 'nwi-quiet', 'nobody else wanted it'));
-			}
-			tr.appendChild(who);
-			hPrizeOutcome(tr, p);
-			table.appendChild(tr);
-			return;
-		}
-		if (p.shown) {
-			// The names are a button here too, for the same reason they are in
-			// the live losers box: the host is writing about these people.
-			var names = copyList(p);
-			var btn = el('button', 'nwi-copy', names);
-			btn.type = 'button';
-			btn.title = 'Copy these names';
-			btn.setAttribute('aria-label', names + ' \u2014 copy these names');
-			var cell = who;
-			btn.onclick = function () {
-				copyText(names, function (ok) {
-					copied = { key: names, when: Date.now(), ok: ok };
-					copyMark(cell, btn, ok ? 'ok' : 'no');
-					setTimeout(function () {
-						copyMark(cell, btn, copiedMark(copied, names, Date.now()));
-					}, COPIED_FOR + 60);
-				});
-			};
-			who.appendChild(btn);
-		} else {
-			who.appendChild(el('span', 'nwi-quiet', 'nobody picked it'));
-		}
-		tr.appendChild(who);
-		hPrizeOutcome(tr, p);
-		table.appendChild(tr);
-	}
-
-	function hPrizeOutcome(tr, p) {
-		var out = el('td', 'nwi-hout');
-		out.appendChild(el('span', 'nwi-out-' + p.outcome, H_OUT[p.outcome]));
-		if (p.outcome === 'won' && p.sent && p.sent.indexOf('ok') === 0) {
-			var many = sentMany(p.sent);
-			out.appendChild(document.createElement('br'));
-			// A game from before the count was written down says so rather
-			// than inventing a number. See nwiSentCountOf().
-			out.appendChild(many
-				? el('span', 'nwi-quiet', 'sent' + many)
-				: el('span', 'nwi-quiet', p.qty > 1 ? 'sent, count not recorded' : 'sent'));
-		}
-		tr.appendChild(out);
-	}
-
-	function hGames(body) {
-		note(body, countWord(history.games.length, 'game') + ' on record, newest first.');
-		var table = el('table', 'nwi-table nwi-hgames');
-		history.games.forEach(function (g) {
-			var tr = el('tr');
-			tr.appendChild(el('td', 'nwi-hwhen', g.when));
-			var td = el('td');
-			td.appendChild(button(countWord(g.playing.length, 'player'), function () {
-				hGame = (hGame === g.id ? null : g.id);
-				drawHistory();
-			}, 'nwi-link'));
-			if (g.phase !== 'done') td.appendChild(el('span', 'nwi-quiet', ' \u00b7 ' + g.phase));
-			tr.appendChild(td);
-			var tags = el('td', 'nwi-htags');
-			tags.appendChild(el('span', 'nwi-out-won', hCount(g, 'won') + ' won'));
-			tags.appendChild(document.createTextNode(' \u00b7 '));
-			tags.appendChild(el('span', 'nwi-out-nobody', hCount(g, 'nobody') + ' nobody'));
-			tags.appendChild(document.createTextNode(' \u00b7 '));
-			tags.appendChild(el('span', 'nwi-out-unwanted', hCount(g, 'unwanted') + ' unwanted'));
-			tr.appendChild(tags);
-			table.appendChild(tr);
-
-			if (g.id === hGame) {
-				var hold = el('tr');
-				var cell = el('td');
-				cell.colSpan = 3;
-				if (!g.prizes.length) {
-					note(cell, 'No shelf was read, so there is nothing it offered.');
-				} else {
-					var inner = el('table', 'nwi-prizes');
-					g.prizes.forEach(function (p) { hPrizeRow(inner, p); });
-					cell.appendChild(inner);
-				}
-				if (g.nopick.length) note(cell, 'In and never picked: ' + g.nopick.join(', '));
-				// `gone` is {who, shown} now, not a bare name -- joining it
-				// straight would print [object Object] on the row of a game
-				// somebody was kicked from.
-				if (g.gone.length) {
-					note(cell, 'Kicked or removed: ' + g.gone.map(function (w) {
-						return w.shown;
-					}).join(', '));
-				}
-				hold.appendChild(cell);
-				table.appendChild(hold);
-			}
-		});
-		body.appendChild(table);
-	}
-
-	// --- Finding one of anything ----------------------------------------------
-	//
-	// ONE BOX THAT SUGGESTS AS YOU TYPE. The host has a name in mind and does
-	// not want to pick a field first.
-	//
-	// A PREFIX MATCH RANKS ABOVE A SUBSTRING ONE, which is not a nicety here:
-	// two items on record are named "1" and "0", so typing "1" otherwise
-	// buries every item whose name merely contains a 1.
-	function hFinder(into, placeholder, options, chosen, onpick) {
-		var wrap = el('div', 'nwi-find');
-		var input = el('input');
-		input.type = 'text';
-		input.placeholder = placeholder;
-		input.value = chosen || '';
-		input.autocomplete = 'off';
-		wrap.appendChild(input);
-		var list = el('ul', 'nwi-sug');
-		list.style.display = 'none';
-		wrap.appendChild(list);
-		into.appendChild(wrap);
-
-		var at = -1, shown = [];
-		function paint() {
-			list.innerHTML = '';
-			shown.forEach(function (o, i) {
-				var li = el('li', i === at ? 'on' : null);
-				var who = el('span', 'nwi-sug-name', o.name);
-				// Said once when they are the same word: a nickname that is
-				// just their name is not a second thing to read.
-				if (o.alt && o.alt !== o.name) {
-					who.appendChild(el('span', 'nwi-quiet', ' \u2014 ' + o.alt));
-				}
-				li.appendChild(who);
-				li.appendChild(el('span', 'nwi-sug-n', o.note));
-				li.onmousedown = function (e) { e.preventDefault(); onpick(o.name); };
-				list.appendChild(li);
-			});
-			list.style.display = shown.length ? '' : 'none';
-		}
-		function rank() {
-			shown = rankNames(options, input.value);
-			paint();
-		}
-		input.oninput = function () { at = -1; rank(); };
-		input.onfocus = rank;
-		input.onblur = function () {
-			setTimeout(function () { list.style.display = 'none'; }, 120);
-		};
-		input.onkeydown = function (e) {
-			if (e.key === 'ArrowDown') { at = Math.min(at + 1, shown.length - 1); paint(); e.preventDefault(); }
-			else if (e.key === 'ArrowUp') { at = Math.max(at - 1, 0); paint(); e.preventDefault(); }
-			else if (e.key === 'Enter') {
-				if (at >= 0 && shown[at]) onpick(shown[at].name);
-				else if (shown.length === 1) onpick(shown[0].name);
-				e.preventDefault();
-			} else if (e.key === 'Escape') { list.style.display = 'none'; }
-		};
-	}
-
-	function hStats(into, pairs) {
-		var row = el('div', 'nwi-stats');
-		pairs.forEach(function (p) {
-			var one = el('div', 'nwi-stat');
-			one.appendChild(el('b', null, String(p[0])));
-			one.appendChild(el('span', null, p[1]));
-			row.appendChild(one);
-		});
-		into.appendChild(row);
-	}
-
-	// How many players went for it, as a shape. The bar at one is the win and
-	// is green; two or more is the collision the game is named after.
-	function hHistogram(into, counts) {
-		var keys = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; });
-		var top = 0;
-		keys.forEach(function (k) { if (counts[k] > top) top = counts[k]; });
-		var h = el('div', 'nwi-hist');
-		keys.forEach(function (k) {
-			var bar = el('div', 'nwi-hbar');
-			bar.appendChild(el('div', 'nwi-hlab', k === 0 ? 'nobody picked it'
-				: k === 1 ? '1 player \u2014 won' : countWord(k, 'player')));
-			var run = el('div', 'nwi-hrun');
-			var fill = el('div', 'nwi-hfill ' + (k === 0 ? 'none' : k === 1 ? 'one' : 'many'));
-			fill.style.width = top ? Math.round(counts[k] / top * 100) + '%' : '0';
-			run.appendChild(fill);
-			bar.appendChild(run);
-			bar.appendChild(el('div', 'nwi-hn', String(counts[k])));
-			h.appendChild(bar);
-		});
-		into.appendChild(h);
-	}
-
-	// item name -> every shelf it has been on
-	function hItemIndex() {
-		var by = {};
-		history.games.forEach(function (g) {
-			g.prizes.forEach(function (p) {
-				if (p.qty === 0) return;          // picked, but not off this shelf
-				(by[p.item] || (by[p.item] = [])).push({ game: g, p: p });
-			});
-		});
-		return by;
-	}
-
-	function hByItem(body) {
-		var by = hItemIndex();
-		var names = Object.keys(by);
-		note(body, countWord(names.length, 'item') + ' have been on a shelf.');
-		hFinder(body, 'An item that has been a prize\u2026',
-			names.map(function (n) {
-				return { name: n, n: by[n].length, note: by[n].length + ' shelves' };
-			}), hItem, function (n) { hItem = n; drawHistory(); });
-
-		if (!hItem || !by[hItem]) { note(body, 'Pick an item to see how it has gone.'); return; }
-		var on = by[hItem];
-		var won = 0, nobody = 0, unwanted = 0, hist = { 0: 0, 1: 0 };
-		var sizes = {};
-		on.forEach(function (a) {
-			if (a.p.outcome === 'won') won++;
-			else if (a.p.outcome === 'nobody') nobody++;
-			else unwanted++;
-			var n = a.p.shown ? a.p.shown.split(', ').length : 0;
-			hist[n] = (hist[n] || 0) + 1;
-			sizes[a.p.qty] = (sizes[a.p.qty] || 0) + 1;
-		});
-
-		// APPEARANCES, NOT UNITS. A shelf row is one prize however many are in
-		// the stack -- 30 whet stones is one thing one player wins -- so every
-		// count here counts times on a shelf. Summing units would put "90 whet
-		// stones" beside "3 blankets" and invite comparing them.
-		hStats(body, [[on.length, 'times on a shelf'], [won, 'won'],
-			[nobody, 'nobody won it'], [unwanted, 'never picked']]);
-		note(body, 'How many players went for it:');
-		hHistogram(body, hist);
-
-		// A stack is indivisible: one prize, one winner, however many are in
-		// it. So quantity is something to slice by and never a multiplier on
-		// the counts above.
-		var keys = Object.keys(sizes).map(Number).sort(function (a, b) { return a - b; });
-		if (keys.length < 2) {
-			note(body, 'Only ever put up ' + (keys[0] > 1 ? 'in stacks of ' + keys[0]
-				: 'one at a time') + ', so there is nothing to compare.');
-		} else {
-			note(body, 'Put up as ' + keys.map(function (k) {
-				return (k > 1 ? '\u00d7' + k : 'single') + ' (' + sizes[k] + ')';
-			}).join(', ') + '.');
-		}
-
-		var table = el('table', 'nwi-prizes');
-		on.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
-			.forEach(function (a) { hPrizeRow(table, a.p, { when: a.game.when, noItem: true }); });
-		body.appendChild(table);
-	}
-
-	// player -> every game they were in
-	// KEYED ON WHAT THE HOST CALLS THEM, because that is what a prize row's
-	// `shown` holds and the two have to meet. KoL's own name rides along so
-	// the search can find them under either -- see where() in hFinder.
-	function hPlayerIndex() {
-		var by = {};
-		function seat(w, g, p, gone) {
-			var o = by[w.shown] || (by[w.shown] = { who: w.who, games: [] });
-			o.games.push({ game: g, p: p, gone: gone });
-		}
-		history.games.forEach(function (g) {
-			g.playing.forEach(function (w) {
-				var mine = null;
-				g.prizes.forEach(function (p) {
-					if (p.shown && p.shown.split(', ').indexOf(w.shown) >= 0) mine = p;
-				});
-				seat(w, g, mine, false);
-			});
-			g.gone.forEach(function (w) { seat(w, g, null, true); });
-		});
-		return by;
-	}
-
-	function hByPlayer(body) {
-		var by = hPlayerIndex();
-		var names = Object.keys(by);
-		note(body, countWord(names.length, 'player') + ' have been in a game.');
-		hFinder(body, 'A player, by either name\u2026',
-			names.map(function (n) {
-				return { name: n, alt: by[n].who, n: by[n].games.length,
-					note: countWord(by[n].games.length, 'game') };
-			}), hPlayer, function (n) { hPlayer = n; drawHistory(); });
-
-		if (!hPlayer || !by[hPlayer]) { note(body, 'Pick a player to see how they have done.'); return; }
-		var mine = by[hPlayer].games;
-		var won = 0, lost = 0, quiet = 0, gone = 0;
-		mine.forEach(function (a) {
-			if (a.gone) gone++;
-			else if (!a.p) quiet++;
-			else if (a.p.outcome === 'won') won++;
-			else lost++;
-		});
-		hStats(body, [[mine.length, 'games'], [won, 'won'],
-			[lost, 'clashed, nobody won'], [quiet, 'never picked'],
-			[(won + lost) ? Math.round(won / (won + lost) * 100) + '%' : '\u2014',
-				'of their picks won']]);
-		// Said under the numbers, since "10 games" above already counts them.
-		if (by[hPlayer].who !== hPlayer) {
-			note(body, 'KoL knows them as ' + by[hPlayer].who + '.');
-		}
-		if (gone) note(body, 'Kicked or removed from ' + countWord(gone, 'game') + '.');
-
-		var table = el('table', 'nwi-prizes');
-		mine.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
-			.forEach(function (a) {
-				if (a.p) { hPrizeRow(table, a.p, { when: a.game.when, mine: hPlayer }); return; }
-				// No prize, so no quantity cell either -- the columns have
-				// to line up with the rows that do have one.
-				var tr = el('tr', 'unwanted');
-				tr.appendChild(el('td', 'nwi-hwhen', a.game.when));
-				tr.appendChild(el('td', 'nwi-hitem', ''));
-				var who = el('td', 'nwi-hwho');
-				who.appendChild(el('span', 'nwi-quiet',
-					a.gone ? 'kicked or removed' : 'never picked'));
-				tr.appendChild(who);
-				var out = el('td', 'nwi-hout');
-				out.appendChild(el('span', 'nwi-out-unwanted', a.gone ? 'out' : 'no pick'));
-				tr.appendChild(out);
-				table.appendChild(tr);
-			});
-		body.appendChild(table);
-	}
-
-	// Drawn ONCE, not on every answer: the section has to exist for the host
-	// to open, and after that it owns itself. drawHistory() repaints it when
-	// the host does something in it, and nothing else does.
-	var historyDrawn = false;
-
 	function draw(answer) {
 		if (!answer || !answer.ok) {
 			setStatus(answer && answer.error ? answer.error : 'no answer');
@@ -1742,14 +1066,6 @@
 			}
 		}
 		drawSettings(answer);
-		// ONCE. Everything above is rebuilt from this answer every three
-		// seconds; the history is not in this answer at all and must not be
-		// rebuilt, or the host's open game and search box would be thrown away
-		// on every poll.
-		if (!historyDrawn) {
-			historyDrawn = true;
-			drawHistory();
-		}
 	}
 
 	function start() {
