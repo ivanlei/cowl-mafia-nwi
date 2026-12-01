@@ -651,6 +651,40 @@ void main() {
 		winners.said[0].contains_text("nwiPlayerTrowel (Hodgman's blanket)"), true);
 	check("and reading it moves on to the prizes", nwiPhase(), "prizes");
 
+	// AND THE LINE OUTLIVES THE SENDS. The check above reads `said`, which is
+	// where a DRY RUN's line goes and where this suite's does. Live, the line
+	// is PARKED instead: the sends further down nwiWinners() can end the
+	// script where they stand -- cli_execute("send ...") can leave KoLmafia's
+	// error state set and BasicScope.execute() then exits -- so the response
+	// is never written and an announcement that lived only in that response is
+	// gone, from a move that did send the prizes. See nwiMoveParked().
+	//
+	// Exercised directly, since this suite is in a dry run on purpose and the
+	// live branch is the one worth pinning.
+	nwi_move liveMove;
+	nwi_said liveLine;
+	liveLine.text[0] = "/" + nwiHomeChannel() + " and the winners are: somebody";
+	liveLine.toPage = true;
+	nwiMoveParked(liveMove, liveLine);
+	check("a live winners line is parked", count(nwiParked()), 1);
+	// AND NOT HANDED BACK AS WELL, or one answer carries it twice -- once in
+	// `did` and once in `parked` -- and the room hears it twice.
+	check("and not handed back in the move as well", count(liveMove.say), 0);
+	int wonParked = -1;
+	foreach n, graf in nwiParked() wonParked = n;
+	nwiUnparkUpto(wonParked);
+	check("and clears like any other", count(nwiParked()), 0);
+
+	// The other branch: a dry run, or a refusal with nothing said, is reported
+	// in the move and parks nothing.
+	nwi_move dryMove;
+	nwi_said dryLine;
+	dryLine.text[0] = "/" + nwiHomeChannel() + " this was only ever printed";
+	dryLine.toPage = false;
+	nwiMoveParked(dryMove, dryLine);
+	check("a dry run's line is reported, not parked", count(dryMove.said), 1);
+	check("and parks nothing at all", count(nwiParked()), 0);
+
 	// AND THE PRIZES WENT WITH IT. This is the check that would have caught
 	// 2026-11-28, where three winners were read out and nothing was sent: the
 	// announcement and the sending were two presses and only one of them
