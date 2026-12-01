@@ -48,9 +48,37 @@ void main() {
 	check("a heading with an & in it", nwiShelfNumber(page, "Odds & Ends"), 3);
 	check("a shelf that is not there says so", nwiShelfNumber(page, "Prizes"), -1);
 
+	// SHELF 0 IS NOT A SHELF, and these are the names that used to reach it.
+	// KoL labels the unshelved Display Case "-none-" and lists it first, and
+	// the match is by substring, so every one of these returned 0 and loaded
+	// the host's whole case as the prize shelf. The console said nothing,
+	// because a shelf had been found. See NWI_UNSHELVED in nwi_shelf.ash.
+	check("\"none\" does not find the unshelved case",
+		nwiShelfNumber(page, "none"), -1);
+	check("nor \"one\"", nwiShelfNumber(page, "one"), -1);
+	check("nor \"no\"", nwiShelfNumber(page, "no"), -1);
+	// Single letters, because "-none-" is five characters of which four are
+	// somebody's plausible typo. These two do still find something -- "n" is
+	// in "NWI" and "e" is in "Odds & Ends" -- and that is right: a letter that
+	// matches a real heading should find that heading. What they must not do is
+	// find shelf 0, which both did, in preference to the real shelf, because
+	// KoL lists the unshelved case first and the first match wins.
+	check("a bare \"n\" finds the real shelf, not the case",
+		nwiShelfNumber(page, "n"), 2);
+	check("and a bare \"e\" likewise", nwiShelfNumber(page, "e"), 3);
+	// And the other way in: Java's String.contains("") is true, so a blanked
+	// setting matched whichever heading KoL listed first -- shelf 0.
+	check("a blank shelf name finds nothing", nwiShelfNumber(page, ""), -1);
+
 	string [int] names = nwiShelfNames(page);
-	check("every shelf is listed", count(names), 4);
+	// THREE, not the four KoL writes: the offer list cannot offer shelf 0.
+	check("every real shelf is listed", count(names), 3);
+	check("and the unshelved case is not one of them",
+		names contains 0, false);
+	// Keyed by KoL's own shelf number, so leaving 0 out leaves a gap at the
+	// front rather than renumbering what follows.
 	check("decoded, not as KoL wrote them", names[3], "Odds & Ends");
+	check("and the first real shelf keeps its own number", names[1], "Books");
 
 	// --- Reading its items ----------------------------------------------------
 
@@ -76,6 +104,27 @@ void main() {
 	check("the other shelf reads too", count(books), 1);
 	check("a shelf that does not exist is empty", count(nwiShelfOn(page, 9)), 0);
 	check("and so is a negative one", count(nwiShelfOn(page, -1)), 0);
+	// AND SO IS SHELF 0, which is the Display Case rather than nothing. Asked
+	// for by number it used to answer with every unshelved item in the case.
+	//
+	// NOT AGAINST THE CAPTURE, which has rows on shelves 1, 2 and 3 and none
+	// unshelved -- the case it was taken from had nothing loose in it that day.
+	// Checked against that page this passes whether the reader is guarded or
+	// not, which is the hollow kind of check. So the page is built here, and
+	// testdata/ stays a faithful capture.
+	string loose = "var shelves = {\"0\":\"-none-\",\"1\":\"Books\"};"
+		+ "</tr><tr><td>" + $item[seal-clubbing club] + "</td>"
+		+ "<td><a href=\"javascript:addform("
+		+ $item[seal-clubbing club].to_int() + ", 0,\"></a></td>"
+		+ "</tr><tr><td>" + $item[cocoa of youth] + "</td>"
+		+ "<td><a href=\"javascript:addform("
+		+ $item[cocoa of youth].to_int() + ", 1,\"></a></td>";
+	check("an unshelved item is not a prize",
+		count(nwiShelfOn(loose, 0)), 0);
+	// The other half, or a reader that answered nothing for everything would
+	// pass the line above.
+	check("while the shelf beside it reads as it should",
+		count(nwiShelfOn(loose, 1)), 1);
 
 	// --- A page that is not the page --------------------------------------------
 	//
