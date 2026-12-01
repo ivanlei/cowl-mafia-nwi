@@ -262,6 +262,53 @@
 
 
 
+	// EVERYTHING THERE IS TO SAY IN ONE ANSWER, from the two places it can
+	// come from. Pure, and exported, because what it does is a rule rather
+	// than a repaint and the rule is the part worth pinning.
+	//
+	// `did.say` is what the move the host just pressed wants said. `parked` is
+	// a backlog: channel lines the CHATBOT built, which it could not say and
+	// had nowhere to hand back, so they sit in the game record until a console
+	// polls. A plain poll carries no `did` at all, and the late-join
+	// announcement was lost for exactly that reason -- this used to return
+	// early on a missing `did` and a parked line would never have been seen.
+	//
+	// A parked line keeps its id so it can be cleared once taken; a move's
+	// line has no id and gets -1, since there is nothing to clear.
+	function toSay(answer) {
+		var out = [];
+		if (!answer) return out;
+		var mine = (answer.did && answer.did.say) || [];
+		for (var i = 0; i < mine.length; i++) {
+			out.push({ graf: mine[i], parked: -1 });
+		}
+		var back = answer.parked || [];
+		for (var j = 0; j < back.length; j++) {
+			out.push({ graf: back[j].graf, parked: Number(back[j].n) });
+		}
+		return out;
+	}
+
+	// WHICH OF THEM HAVE NOT BEEN TAKEN ALREADY, and this one is not
+	// theoretical. A parked line stays in the record until the page reports
+	// taking it, and that report goes out only when the queue empties -- while
+	// poll() is guarded against a move in flight and against another poll, but
+	// NOT against lines still going out. So the 3-second poll lands in the
+	// middle of a drain, the record still has the line, and without this it
+	// would be queued and said a second time.
+	//
+	// By id, because that is the only thing that identifies a parked line; two
+	// players could genuinely be announced with the same words. A move's line
+	// has no id and is always new -- nothing re-delivers it.
+	function notYetHeld(lines, held) {
+		var out = [];
+		for (var i = 0; i < lines.length; i++) {
+			if (lines[i].parked >= 0 && held[lines[i].parked]) continue;
+			out.push(lines[i]);
+		}
+		return out;
+	}
+
 	if (typeof module !== 'undefined' && module.exports) {
 		// The generic helpers are nwi_common.js's to export, not this file's:
 		// re-exporting them here would give the suite two names for one
@@ -271,6 +318,7 @@
 			REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
 			CHANNELS: CHANNELS, typingIn: typingIn,
+			toSay: toSay, notYetHeld: notYetHeld,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
 	if (typeof document === 'undefined') return;
@@ -716,6 +764,14 @@
 	var pending = [];
 	var pendingGap = 0;
 	var saidCount = 0;
+	// The highest parked id taken off the queue, or -1 for none. Reported with
+	// the count so the ASH side can clear them; 0 is a real id, which is why
+	// "none" is -1 rather than 0. See toSay().
+	var drainedUpto = -1;
+	// Parked ids taken since this page loaded. Object.create(null) rather than
+	// {}, so an id can never collide with something off Object.prototype --
+	// the same trap that broke the history page's player index.
+	var parkedHeld = Object.create(null);
 
 	function postGraf(graf, then) {
 		var url = '/submitnewchat.php?j=1&pwd=' + encodeURIComponent(root.nwiPwd)
@@ -762,10 +818,15 @@
 	// Counted on the way back, never on the way out: the reason this whole
 	// path exists is that the old one counted first and was wrong.
 	function reportSaid() {
-		if (saidCount <= 0) return;
+		// A drain is worth reporting even when nothing was said: a parked line
+		// KoL refused still has to stop coming back, or it returns on every
+		// poll for the rest of the game.
+		if (saidCount <= 0 && drainedUpto < 0) return;
 		var n = saidCount;
+		var upto = drainedUpto;
 		saidCount = 0;
-		ask('sent', String(n), null, function () {});
+		drainedUpto = -1;
+		ask('sent', String(n), upto >= 0 ? String(upto) : null, function () {});
 	}
 
 	function sayNext() {
@@ -774,7 +835,14 @@
 			reportSaid();
 			return;
 		}
-		var graf = pending.shift();
+		var item = pending.shift();
+		var graf = item.graf;
+		// TAKEN IS TAKEN, recorded before the attempt rather than after it.
+		// Whether KoL accepts this or not, it must not be offered again; the
+		// refusal goes on the page the same way a move's refused line does.
+		if (item.parked >= 0 && item.parked > drainedUpto) {
+			drainedUpto = item.parked;
+		}
 		postGraf(graf, function (ok, why) {
 			// Looked up per line rather than held: every move rebuilds the
 			// Results box, so a handle taken when the queue started would be
@@ -800,12 +868,14 @@
 	}
 
 	function sayThem(answer) {
-		if (!answer || !answer.did) return;
-		var lines = answer.did.say || [];
+		var lines = notYetHeld(toSay(answer), parkedHeld);
 		if (!lines.length) return;
 
 		pendingGap = Math.max(0, Number(answer.sendGap) || 0) * 1000;
-		for (var i = 0; i < lines.length; i++) pending.push(lines[i]);
+		for (var i = 0; i < lines.length; i++) {
+			if (lines[i].parked >= 0) parkedHeld[lines[i].parked] = true;
+			pending.push(lines[i]);
+		}
 		if (saying) return;
 		saying = true;
 		sayNext();

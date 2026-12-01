@@ -115,6 +115,20 @@ void nwiBotPick(string sender, string said) {
 	nwiSayTo(sender, nwiFill(nwiSayPickTaken(), "item", nwiItemName(got.what)));
 }
 
+// The chatbot's half of nwiMoveSaid(). A move made from the console hands its
+// channel grafs back in the answer and the page says them; the chatbot has no
+// answer to hand anything back in, so its grafs are parked for the console to
+// find -- see nwiParked() in nwi_game.ash.
+//
+// KEYED ON toPage, NOT ON text, which is the same test nwiMoveSaid() makes and
+// matters for the same reason: a dry run fills `text` and prints it, and
+// leaves toPage false. Parking on `text` would mean a dry run really said
+// things, a few seconds later, out of the console.
+void nwiParkSaid(nwi_said said) {
+	if (!said.toPage) return;
+	foreach i, graf in said.text nwiParkGraf(graf);
+}
+
 // --- Taking a spot a kick left open ----------------------------------------------
 
 // WHAT IT DID, HANDED BACK, so both halves can be tested rather than taken on
@@ -165,6 +179,10 @@ nwi_late nwiBotLateJoin(string sender, string said) {
 	// unsaid line would cost them the spot they asked for.
 	out.toldRoom = nwiSayIn(nwiHomeChannel(),
 		nwiFill(nwiSayJoinedLate(), "names", nwiShown(sender)));
+	// PARKED, because there is no page listening to this. Without it the graf
+	// was built, returned and dropped, and this announcement had never once
+	// been said outside a dry run.
+	nwiParkSaid(out.toldRoom);
 	if (count(out.toldRoom.text) == 0) {
 		print("nwi: " + sender + " took an open spot, but the channel could not"
 			+ " be told" + (out.toldRoom.why == "" ? ""

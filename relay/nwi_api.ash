@@ -77,6 +77,23 @@ void nwiStateJson(buffer out) {
 	out.append(",\"sendGap\":" + nwiSendGapSeconds());
 	out.append(",\"sendCap\":" + nwiDailySendCap());
 
+	// CHANNEL LINES THE CHATBOT COULD NOT SAY, for the page to say now. They
+	// travel on every answer, not just a move's, because the move that built
+	// them was made by the chatbot and no answer belongs to it -- see
+	// nwiParked() in nwi_game.ash. Each carries its id, because the page
+	// reports back which ones it took and that is how they get cleared.
+	//
+	// Separate from "did.say" on purpose. That list is what THIS move wants
+	// said; this one is a backlog that outlived whatever made it.
+	out.append(",\"parked\":[");
+	boolean firstPark = true;
+	foreach n, graf in nwiParked(rows) {
+		nwiComma(out, firstPark);
+		firstPark = false;
+		out.append("{\"n\":" + n + ",\"graf\":" + nwiQuote(graf) + "}");
+	}
+	out.append("]");
+
 	// THE ROSTER, with each player's pick beside them, which is the thing the
 	// host is actually watching: who is still to choose.
 	//
@@ -321,6 +338,15 @@ void main() {
 		string howMany = form_field("arg");
 		int lines = howMany.is_integer() ? howMany.to_int() : 0;
 		nwiCounted(lines);
+		// AND WHICH PARKED LINES IT TOOK, as the highest id it pulled off its
+		// queue. Cleared whether or not KoL accepted them: the page shows a
+		// refusal, and a line KoL is refusing must not go back at it on every
+		// poll for the rest of the game. See nwiUnparkUpto().
+		//
+		// -1, not 0, for "none": 0 is a real parked id.
+		string took = form_field("value");
+		int highest = took.is_integer() ? took.to_int() : -1;
+		if (highest >= 0) nwiUnparkUpto(highest);
 		move.ok = true;
 		move.note = lines + (lines == 1 ? " line said" : " lines said");
 		moved = true;
