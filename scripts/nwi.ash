@@ -51,12 +51,24 @@ void nwiSayMove(nwi_move move) {
 		print("nwi: done", "green");
 	}
 	foreach i, line in move.said print("  said: " + line, "olive");
-	// NOT SAID, and the gCLI cannot say them. A channel line is posted by the
-	// NWI page, because mafia refuses submitnewchat.php from a script -- see
-	// nwi_said.toPage in nwi_chat.ash. There is no browser behind a gCLI
-	// command, so these are printed and go nowhere.
+	// PARKED, NOT DROPPED. A channel line is posted by the NWI page, because
+	// mafia refuses submitnewchat.php from a script -- see nwi_said.toPage in
+	// nwi_chat.ash -- and there is no browser behind a gCLI command. These
+	// used to be printed in red and go nowhere; now they wait in the record
+	// and the console says them on its next poll, the same way the chatbot's
+	// do. See nwiParked() in nwi_game.ash.
+	//
+	// IT MATTERS MOST FOR A KICK. nwiKickIdle() is written so that the room is
+	// told BEFORE anybody is removed -- a kick nobody hears about is the one
+	// shape of that move which cannot be undone from the channel -- and its
+	// guard asks whether a line was built, which it was. So `nwi kick` from
+	// the gCLI removed players from a game that was never told they had gone.
+	//
+	// A dry run does not reach here: nwiMoveSaid() puts a dry run's lines in
+	// `said`, not in `say`, because nwiSayIn() leaves toPage false for them.
 	foreach i, line in move.say {
-		print("  NOT said (the NWI page says these): " + line, "red");
+		nwiParkGraf(line);
+		print("  parked for the NWI page to say: " + line, "olive");
 	}
 }
 
