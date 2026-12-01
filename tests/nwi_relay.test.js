@@ -209,6 +209,66 @@ check('a capitalised joining word is caught', titleCased('The Prize Of The Shelf
 check('a lower joining word in the middle is fine', titleCased('The Prize of the Shelf'), true);
 check('a joining word that opens a title is fine', titleCased('The Prize Shelf'), true);
 
+// --- The history page's indexes, and the keys they are built on ---------------
+//
+// A game as nwiHistoryJSON() writes it, cut down to what the index reads.
+const game = (id, playing, gone) => ({ id: id, when: id, playing: playing,
+	gone: gone || [], prizes: [] });
+
+// THE ONE THAT BROKE THE PAGE. `by` was a bare {}, so it inherited
+// Object.prototype: for a key of "constructor", "toString", "valueOf" or
+// "__proto__" the lookup was truthy, the `||` short-circuited, and `o.games`
+// was undefined -- a TypeError out of the index. One "!nick constructor" from
+// any player therefore broke By Player for every game until the host edited
+// it out, and drawHistory() has already emptied the page by then, so it
+// rendered as tabs over nothing. All four names survive nwiCleanNick():
+// NWI_NICK_OK carries the letters and the underscore.
+// Caught rather than allowed to propagate: the fault is a TypeError out of the
+// index, and letting it fly would end this suite where it stands instead of
+// reporting it -- which is what happened when this was first written against
+// the old code, and it took the checks below down with it.
+['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty'].forEach(nick => {
+	let by = null, threw = null;
+	try { by = hist.playerIndexOf([game('1', [{ who: 'Birdy', shown: nick }])]); }
+	catch (e) { threw = String(e && e.message || e); }
+	check(`a nickname of "${nick}" does not throw out of the index`, threw, null);
+	if (!by) return;
+	check(`and "${nick}" is keyed by KoL's name`, Object.keys(by), ['Birdy']);
+	check(`and still has their game`, by.Birdy.games.length, 1);
+	check(`and is still shown as "${nick}"`, by.Birdy.shown, nick);
+});
+
+// TWO PLAYERS, ONE NICKNAME. A nickname is whatever a player last asked to be
+// called and nothing outranks anything, so one player can take another's --
+// or another's bare KoL name. Keyed on the nickname they became one row, whose
+// "KoL knows them as" line named whichever of them was seen first.
+const shared = hist.playerIndexOf([
+	game('1', [{ who: 'Birdy', shown: 'Ace' }, { who: 'Trowel', shown: 'Ace' }])]);
+check('two players sharing a nickname stay two players',
+	Object.keys(shared).sort(), ['Birdy', 'Trowel']);
+check('and each keeps their own games', shared.Birdy.games.length, 1);
+check('and their own nickname', shared.Trowel.shown, 'Ace');
+
+// A player taking another's KoL NAME as their nickname, which is the nastier
+// half of the same thing.
+const stolen = hist.playerIndexOf([
+	game('1', [{ who: 'Birdy', shown: 'Birdy' }, { who: 'Trowel', shown: 'Birdy' }])]);
+check('nor does taking somebody else\'s KoL name merge them',
+	Object.keys(stolen).sort(), ['Birdy', 'Trowel']);
+
+// THE NICKNAME SHOWN IS THE LATEST ONE, by game id rather than by whichever
+// order the games arrive in, so the row reads the same every time it is drawn.
+const renamed = hist.playerIndexOf([
+	game('20261130', [{ who: 'Birdy', shown: 'Old' }]),
+	game('20261101', [{ who: 'Birdy', shown: 'Older' }])]);
+check('the latest nickname is the one shown', renamed.Birdy.shown, 'Old');
+check('and both games are counted', renamed.Birdy.games.length, 2);
+
+// The item index is built the same way, for the same reason.
+const items = hist.itemIndexOf([{ id: '1', when: '1', playing: [], gone: [],
+	prizes: [{ item: 'constructor', qty: 1 }] }]);
+check('an item index is prototype-proof too', Object.keys(items), ['constructor']);
+
 // --- The channels a host may announce in -------------------------------------
 //
 // The ticks themselves are drawing. What is a decision is WHICH PREFERENCE
@@ -295,66 +355,6 @@ check('nor a field somewhere else on the page',
 
 check('nothing focused, nothing to protect', nwi.typingIn(box, null), false);
 check('and no region is not a region', nwi.typingIn(null, outside), false);
-
-// --- The history page's indexes, and the keys they are built on ---------------
-//
-// A game as nwiHistoryJSON() writes it, cut down to what the index reads.
-const game = (id, playing, gone) => ({ id: id, when: id, playing: playing,
-	gone: gone || [], prizes: [] });
-
-// THE ONE THAT BROKE THE PAGE. `by` was a bare {}, so it inherited
-// Object.prototype: for a key of "constructor", "toString", "valueOf" or
-// "__proto__" the lookup was truthy, the `||` short-circuited, and `o.games`
-// was undefined -- a TypeError out of the index. One "!nick constructor" from
-// any player therefore broke By Player for every game until the host edited
-// it out, and drawHistory() has already emptied the page by then, so it
-// rendered as tabs over nothing. All four names survive nwiCleanNick():
-// NWI_NICK_OK carries the letters and the underscore.
-// Caught rather than allowed to propagate: the fault is a TypeError out of the
-// index, and letting it fly would end this suite where it stands instead of
-// reporting it -- which is what happened when this was first written against
-// the old code, and it took the checks below down with it.
-['constructor', 'toString', 'valueOf', '__proto__', 'hasOwnProperty'].forEach(nick => {
-	let by = null, threw = null;
-	try { by = hist.playerIndexOf([game('1', [{ who: 'Birdy', shown: nick }])]); }
-	catch (e) { threw = String(e && e.message || e); }
-	check(`a nickname of "${nick}" does not throw out of the index`, threw, null);
-	if (!by) return;
-	check(`and "${nick}" is keyed by KoL's name`, Object.keys(by), ['Birdy']);
-	check(`and still has their game`, by.Birdy.games.length, 1);
-	check(`and is still shown as "${nick}"`, by.Birdy.shown, nick);
-});
-
-// TWO PLAYERS, ONE NICKNAME. A nickname is whatever a player last asked to be
-// called and nothing outranks anything, so one player can take another's --
-// or another's bare KoL name. Keyed on the nickname they became one row, whose
-// "KoL knows them as" line named whichever of them was seen first.
-const shared = hist.playerIndexOf([
-	game('1', [{ who: 'Birdy', shown: 'Ace' }, { who: 'Trowel', shown: 'Ace' }])]);
-check('two players sharing a nickname stay two players',
-	Object.keys(shared).sort(), ['Birdy', 'Trowel']);
-check('and each keeps their own games', shared.Birdy.games.length, 1);
-check('and their own nickname', shared.Trowel.shown, 'Ace');
-
-// A player taking another's KoL NAME as their nickname, which is the nastier
-// half of the same thing.
-const stolen = hist.playerIndexOf([
-	game('1', [{ who: 'Birdy', shown: 'Birdy' }, { who: 'Trowel', shown: 'Birdy' }])]);
-check('nor does taking somebody else\'s KoL name merge them',
-	Object.keys(stolen).sort(), ['Birdy', 'Trowel']);
-
-// THE NICKNAME SHOWN IS THE LATEST ONE, by game id rather than by whichever
-// order the games arrive in, so the row reads the same every time it is drawn.
-const renamed = hist.playerIndexOf([
-	game('20261130', [{ who: 'Birdy', shown: 'Old' }]),
-	game('20261101', [{ who: 'Birdy', shown: 'Older' }])]);
-check('the latest nickname is the one shown', renamed.Birdy.shown, 'Old');
-check('and both games are counted', renamed.Birdy.games.length, 2);
-
-// The item index is built the same way, for the same reason.
-const items = hist.itemIndexOf([{ id: '1', when: '1', playing: [], gone: [],
-	prizes: [{ item: 'constructor', qty: 1 }] }]);
-check('an item index is prototype-proof too', Object.keys(items), ['constructor']);
 
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }
