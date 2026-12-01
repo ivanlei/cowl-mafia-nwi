@@ -186,10 +186,17 @@ boolean nwiKmail(string who, string text) {
 		+ "&towho=" + id
 		+ "&message=" + text.url_encode();
 	string page = visit_url(url, true, true);
-	nwiCount();
 	// KoL answers the compose form again with its own complaint when a message
 	// does not go; "Message sent." is what success says.
-	return page.contains_text("Message sent");
+	boolean went = page.contains_text("Message sent");
+	// COUNTED ON THE WAY BACK, which is what nwiCounted()'s own header asks
+	// for and what this did not do. The count ran before the test, so a kmail
+	// KoL refused still spent one against the day's cap -- and nwiMailShelf()
+	// falls back to nwiSayTo() when a kmail will not go, which counts again,
+	// so one refused kmail cost two. "A number that counts what happened is
+	// the whole point of having one."
+	if (went) nwiCount();
+	return went;
 }
 
 // --- Splitting a long line ---------------------------------------------------

@@ -51,8 +51,14 @@ int nwiPlayerCap() {
 // single game, so it is a setting rather than a number in a box -- and it has
 // to agree with the ladder below: a 20-minute window under a 25/20/15/10/5
 // ladder opens with its first two warnings already past.
+// AT LEAST A MINUTE, because this is what nwiOpen() falls back to when it is
+// handed nought or less -- and a setting of 0 would have made that fallback
+// answer 0 as well, which is the hole it was closing. Bounded here rather than
+// there so that every reader of the window gets a usable number, including the
+// label the console draws from it.
 int nwiSignupMinutes() {
-	return nwiPrefInt("nwiSignupMinutes", 30);
+	int set = nwiPrefInt("nwiSignupMinutes", 30);
+	return set < 1 ? 30 : set;
 }
 
 // --- Where it is said ------------------------------------------------------
@@ -377,8 +383,20 @@ boolean nwiDryRun() {
 // Seconds between anything this script says, PM or channel. KoLmafia does not
 // pace outgoing chat at all -- KoL's own spam protection is the only limit --
 // and a game confirms fifty signups in the few minutes after it opens.
+//
+// BOUNDED, BECAUSE SOMEBODY ELSE PAYS IT NOW. nwiPace() waits out this gap
+// with waitq(), and on the chatbot's side that runs inline on KoLmafia's chat
+// poller thread -- in stock KoLmafia, inside whatever chatbot script the host
+// has installed. A `set nwiSendGapSeconds = 120` therefore parked that thread
+// for two minutes per reply, with the host's other chat handlers not running
+// and incoming chat waiting behind it. Ten seconds is past any pacing anybody
+// would choose on purpose and short of doing that kind of harm.
+int NWI_GAP_MAX = 10;
+
 int nwiSendGapSeconds() {
-	return nwiPrefInt("nwiSendGapSeconds", 2);
+	int set = nwiPrefInt("nwiSendGapSeconds", 2);
+	if (set < 0) return 0;
+	return set > NWI_GAP_MAX ? NWI_GAP_MAX : set;
 }
 
 // A ceiling on how much it may say in one KoL day. ZERO, which is no ceiling.
