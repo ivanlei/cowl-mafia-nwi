@@ -129,11 +129,15 @@ int nwiShelfGeneration() {
 }
 
 // When the current generation was read, so the console can say how stale it is.
-int nwiShelfReadAt() {
-	foreach key, value in nwiRead() {
+int nwiShelfReadAt(string [string] rows) {
+	foreach key, value in rows {
 		if (key == "shelf:at" && value.is_integer()) return value.to_int();
 	}
 	return 0;
+}
+
+int nwiShelfReadAt() {
+	return nwiShelfReadAt(nwiRead());
 }
 
 nwi_prize [item] nwiShelf(string [string] rows) {

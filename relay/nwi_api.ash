@@ -25,11 +25,26 @@ import <nwi_history.ash>
 
 void nwiStateJson(buffer out) {
 	string stage = nwiPhase();
-	// READ ONCE AND HANDED DOWN. Each of these used to fold the game file for
-	// itself, so one poll rebuilt the same map a dozen times -- and worse,
-	// from a dozen separate reads, so a PM landing mid-answer could put the
-	// tally and the roster a message apart. The row-taking overloads exist;
-	// this is what they are for.
+	// READ ONCE AND HANDED DOWN, and this time all the way down.
+	//
+	// The tally, the shelf and the picks were taken from one read. Everything
+	// else in this function was not: nwiPlayerCount(), nwiOpenSpots(),
+	// nwiCloseAt(), nwiShelfReadAt(), nwiMissing(), nwiIdle(), nwiPrizeState()
+	// and nwiWarningDue() each folded the game file again, and nwiWarningDue()
+	// did it once per ladder rung on top -- about twenty folds for one answer,
+	// from about twenty separate reads.
+	//
+	// Cheap on I/O, which is why nobody noticed: DataFileCache keys on path
+	// plus mtime and printBytes updates the cache on append, so none of them
+	// touched the disk. But the guarantee this comment claimed was not
+	// delivered. The chatbot writes from KoLmafia's chat poller thread, which
+	// is not under the monitor a relay script holds, so a PM really can land
+	// between two of those reads -- and then the roster came from one moment
+	// and the missing list from the next, which is exactly the thing the
+	// sentence above promised could not happen.
+	//
+	// So the row-taking overloads the sentence appealed to have been written,
+	// since for most of these they did not exist.
 	string [string] rows = nwiRead();
 	nwi_tally got = nwiTally(rows);
 	nwi_prize [item] shelf = nwiShelf(rows);
@@ -66,12 +81,12 @@ void nwiStateJson(buffer out) {
 	out.append(",\"typoMax\":" + nwiTypoMax());
 	out.append(",\"nearCount\":" + nwiNearCount());
 	out.append(",\"nudgeAfter\":" + nwiNudgeAfterMinutes());
-	out.append(",\"players\":" + nwiPlayerCount());
-	out.append(",\"openSpots\":" + nwiOpenSpots());
-	out.append(",\"closeAt\":" + nwiCloseAt());
+	out.append(",\"players\":" + nwiPlayerCount(rows));
+	out.append(",\"openSpots\":" + nwiOpenSpots(rows));
+	out.append(",\"closeAt\":" + nwiCloseAt(rows));
 	out.append(",\"now\":" + (now_to_int() / 1000));
-	out.append(",\"warningDue\":" + nwiWarningDue());
-	out.append(",\"shelfRead\":" + nwiShelfReadAt());
+	out.append(",\"warningDue\":" + nwiWarningDue(rows));
+	out.append(",\"shelfRead\":" + nwiShelfReadAt(rows));
 	out.append(",\"sentToday\":" + nwiSentToday());
 	// The page paces its own sending now, so it needs the gap.
 	out.append(",\"sendGap\":" + nwiSendGapSeconds());
@@ -182,13 +197,13 @@ void nwiStateJson(buffer out) {
 		out.append("{\"name\":" + nwiQuote(who));
 		out.append(",\"shown\":" + nwiQuote(nwiShown(who)));
 		out.append(",\"item\":" + nwiQuote(nwiItemName(what)));
-		out.append(",\"sent\":" + nwiQuote(nwiPrizeState(who)) + "}");
+		out.append(",\"sent\":" + nwiQuote(nwiPrizeStateIn(rows, who)) + "}");
 	}
 	out.append("]");
 
 	out.append(",\"missing\":[");
 	first = true;
-	foreach i, name in nwiMissing() {
+	foreach i, name in nwiMissing(rows) {
 		nwiComma(out, first);
 		first = false;
 		out.append(nwiQuote(name));
@@ -201,7 +216,7 @@ void nwiStateJson(buffer out) {
 	// a host decides on and either number alone is not.
 	out.append(",\"idle\":[");
 	first = true;
-	foreach i, name in nwiIdle() {
+	foreach i, name in nwiIdle(rows) {
 		nwiComma(out, first);
 		first = false;
 		out.append(nwiQuote(name));
