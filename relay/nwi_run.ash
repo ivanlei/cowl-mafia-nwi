@@ -615,6 +615,11 @@ nwi_move nwiTallyUp() {
 		return out;
 	}
 	nwi_tally got = nwiTally();
+	// AFTER the advance, so a line only goes out if the picks really closed:
+	// nwiAdvance() refuses from the wrong phase and this returns above it.
+	// Said rather than announced, and said before the winners -- see
+	// nwiSayPicksClosed().
+	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), nwiSayPicksClosed()));
 	out.ok = true;
 	out.note = count(got.winners) + " winners, " + count(got.contested)
 		+ " item(s) nobody gets";
