@@ -36,6 +36,25 @@ string NWI_ROW_PATTERN =
 string NWI_SHELVES_PATTERN = "var shelves = \\{(.*?)\\}";
 string NWI_SHELF_PATTERN = "\"(\\d+)\":\"([^\"]*)\"";
 
+// SHELF 0 IS NOT A SHELF. It is the Display Case itself -- everything the host
+// has put in the case and not filed under a heading -- and KoL lists it first,
+// labelled "-none-". So it is in the shelves map, it has items on it, and it
+// answers to nwiShelfOn() exactly like a real shelf does.
+//
+// Which made it reachable by accident, and the accident was expensive. The
+// match below is by substring, because a heading is typed by hand into KoL and
+// will not match a setting exactly -- and "-none-" contains "none", "one",
+// "no", "n" and "e". `set nwiShelfName = none`, meaning "I have not set one
+// up", therefore loaded the host's whole unshelved Display Case as the prize
+// shelf. Nothing complained, because a shelf WAS found: the "no shelf called
+// X" error that exists for a mistyped name cannot fire for a name that
+// matched. Picks then open on those items and nwiWinners() mails them out.
+//
+// So every reader skips it, rather than every caller remembering to -- the
+// list the console offers used to filter "-none-" by name at the one place it
+// was displayed, which left the two readers that decide things unguarded.
+int NWI_UNSHELVED = 0;
+
 record nwi_prize {
 	item what;
 	int count;
@@ -45,34 +64,49 @@ record nwi_prize {
 
 // Which shelf is the one the host named, by its heading. Case-insensitive and
 // by substring, so "NWI" finds "NWI prizes" and "nwi" -- the heading is typed
-// by hand into KoL and is not going to match a setting exactly.
+// by hand into KoL and is not going to match a setting exactly. Never shelf 0,
+// whatever it is asked for: see NWI_UNSHELVED.
 //
 // -1 when no shelf matches, which is a thing the console has to say out loud:
 // a mistyped shelf name reads exactly like an empty shelf otherwise.
 int nwiShelfNumber(string page, string want) {
+	// NOTHING MATCHES NOTHING, though Java disagrees: String.contains("") is
+	// true, so an empty setting matched whichever heading KoL happened to list
+	// first -- and KoL lists shelf 0 first. A host who blanks the setting gets
+	// told there is no such shelf, which is the truth.
+	if (want == "") return -1;
 	matcher all = create_matcher(NWI_SHELVES_PATTERN, page);
 	if (!all.find()) return -1;
 	string list = all.group(1);
 	string lower = want.to_lower_case();
 	matcher one = create_matcher(NWI_SHELF_PATTERN, list);
 	while (one.find()) {
+		int number = one.group(1).to_int();
+		if (number == NWI_UNSHELVED) continue;
 		// DECODED FIRST. KoL writes the headings into the page as HTML, so a
 		// shelf called "Skills & Crap" arrives as "Skills &amp; Crap" and a
 		// host who types its name gets told there is no such shelf.
 		string name = one.group(2).entity_decode().to_lower_case();
-		if (name.contains_text(lower)) return one.group(1).to_int();
+		if (name.contains_text(lower)) return number;
 	}
 	return -1;
 }
 
 // Every shelf's heading, in order, so the console can offer them rather than
-// make the host guess at the spelling.
+// make the host guess at the spelling. Keyed by KoL's own shelf number, so the
+// keys are not contiguous once shelf 0 is left out -- see NWI_UNSHELVED. It is
+// left out here rather than where the list is drawn, so that a second place
+// offering shelves cannot offer the one that is not a shelf.
 string [int] nwiShelfNames(string page) {
 	string [int] out;
 	matcher all = create_matcher(NWI_SHELVES_PATTERN, page);
 	if (!all.find()) return out;
 	matcher one = create_matcher(NWI_SHELF_PATTERN, all.group(1));
-	while (one.find()) out[one.group(1).to_int()] = one.group(2).entity_decode();
+	while (one.find()) {
+		int number = one.group(1).to_int();
+		if (number == NWI_UNSHELVED) continue;
+		out[number] = one.group(2).entity_decode();
+	}
 	return out;
 }
 
@@ -80,7 +114,11 @@ string [int] nwiShelfNames(string page) {
 // one shelf is one prize with a count, which is what KoL's own page says.
 nwi_prize [item] nwiShelfOn(string page, int shelf) {
 	nwi_prize [item] out;
-	if (shelf < 0) return out;
+	// Shelf 0 reads as empty rather than as the whole Display Case, so the
+	// invariant holds even for a number that did not come from nwiShelfNumber()
+	// -- a hand-written `nwi shelf 0`, or a caller added later. See
+	// NWI_UNSHELVED.
+	if (shelf <= NWI_UNSHELVED) return out;
 	matcher row = create_matcher(NWI_ROW_PATTERN, page);
 	while (row.find()) {
 		if (row.group(4).to_int() != shelf) continue;
@@ -129,11 +167,15 @@ int nwiShelfGeneration() {
 }
 
 // When the current generation was read, so the console can say how stale it is.
-int nwiShelfReadAt() {
-	foreach key, value in nwiRead() {
+int nwiShelfReadAt(string [string] rows) {
+	foreach key, value in rows {
 		if (key == "shelf:at" && value.is_integer()) return value.to_int();
 	}
 	return 0;
+}
+
+int nwiShelfReadAt() {
+	return nwiShelfReadAt(nwiRead());
 }
 
 nwi_prize [item] nwiShelf(string [string] rows) {
@@ -273,8 +315,10 @@ nwi_shelf_live nwiShelfLive() {
 		// raw JSON across the page. What the host needs is the list they can
 		// pick the right spelling out of.
 		string list = "";
+		// No "-none-" test here any more: nwiShelfNames() does not return it.
+		// Two places deciding the same thing is how the readers that matter
+		// came to be the unguarded ones -- see NWI_UNSHELVED.
 		foreach i, name in nwiShelfNames(page) {
-			if (name == "-none-") continue;
 			if (list != "") list = list + ", ";
 			list = list + name;
 		}

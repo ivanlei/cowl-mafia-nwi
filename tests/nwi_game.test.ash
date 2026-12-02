@@ -633,7 +633,13 @@ void main() {
 
 	// --- Closing up ---------------------------------------------------------------------
 
-	check("picks close", nwiTallyUp().ok, true);
+	// SAID, not just done. The picks closing used to be the one move in the
+	// game that changed the stage without telling the room, so the players
+	// sat watching nothing between their last pick and the winner list.
+	nwi_move closedPicks = nwiTallyUp();
+	check("picks close", closedPicks.ok, true);
+	check("and the room is told they have",
+		closedPicks.said[0].contains_text("Picks are now CLOSED"), true);
 	check("the stage is the tally", nwiPhase(), "tally");
 
 	// A STACK ON THE SHELF, so that the send below has a quantity to get wrong.

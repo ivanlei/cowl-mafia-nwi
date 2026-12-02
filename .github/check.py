@@ -7,7 +7,11 @@ the file it broke looking wrong on its own.
 
 Lifted from ivanlei/cowl-mafia-ar, whose conventions this repository follows
 because that one is self-contained and depends on nothing but stock KoLmafia -
-which this one has to be, since it runs on somebody else's machine.
+which this one has to be, since it runs on somebody else's machine. The
+siblings have grown checks since, and they travel back the same way: each one
+here that came from another repository says so and says what was adapted.
+Not everything travels - a check that knows another project's theme, settings
+list or data files has nothing to say about this one.
 
 Lives in .github/ rather than scripts/ on purpose: KoLmafia installs
 scripts/, relay/, data/, images/, ccs/ and planting/ (ScriptManager.java), so a
@@ -45,15 +49,133 @@ def read(path):
     return Path(path).read_text(errors="replace")
 
 
+def node(args, **kwargs):
+    # A contributor without node gets one line rather than a traceback. Taken
+    # from ivanlei/cowl-mafia-bells, where the checker grew it after a run died
+    # on the FileNotFoundError instead of reporting the other checks.
+    try:
+        return subprocess.run(["node", *args], capture_output=True, text=True,
+                              **kwargs)
+    except FileNotFoundError:
+        return None
+
+
 def check_js_syntax(files, fail):
     # A relay page that loads a script with a syntax error renders without it and
     # says nothing, so this is the only place a typo there gets caught.
     for f in files:
         if not f.endswith(".js"):
             continue
-        r = subprocess.run(["node", "--check", f], capture_output=True, text=True)
-        if r.returncode != 0:
-            fail(f, r.stderr.strip().split("\n")[0])
+        done = node(["--check", f])
+        if done is None:
+            fail(f, "needs node to parse this")
+        elif done.returncode != 0:
+            fail(f, done.stderr.strip().split("\n")[0])
+
+
+# THE SCRIPT A PAGE BUILDS ITSELF, which check_js_syntax above cannot see.
+# Both relay pages open a <script> in their own <head> and write two lines of
+# JavaScript into it -- nwiPwd and nwiWho, the only two values the served .js
+# files cannot look up for themselves. A typo in there is the worst kind of
+# failure this repository has: the browser stops at the parse error, nwiPwd is
+# never set, and every call nwi_relay.js makes goes out without a password and
+# comes back a login page. Nothing else notices. The ASH still compiles, the
+# .js files still parse, every symbol still resolves, and the page renders --
+# empty, with no error anywhere.
+#
+# Taken from ivanlei/cowl-mafia-bells, where the same check guards the same
+# shape. Adapted because that one knows the single function its page builds a
+# script in, and here it is written straight into two relay_*.ash files.
+#
+# An ASH expression between literals becomes the identifier `expr`, since what
+# `my_hash()` returns is not knowable here and does not matter: the question is
+# whether the text around it is JavaScript. `var nwiPwd = "expr";` parses
+# exactly when `var nwiPwd = "<the real hash>";` does.
+APPEND_ARG = re.compile(r"out\.append\((.*)\);\s*$")
+ASH_STR = re.compile(r'"((?:[^"\\]|\\.)*)"')
+SCRIPT_OPEN = re.compile(r"<script\b[^>]*>", re.I)
+SCRIPT_CLOSE = re.compile(r"</script\s*>", re.I)
+
+
+def ash_concat(arg):
+    """The text an out.append(...) argument writes, expressions stubbed out."""
+    parts = []
+    at = 0
+    for m in ASH_STR.finditer(arg):
+        # Anything between two literals that is not the concatenation itself is
+        # a value being appended.
+        if arg[at:m.start()].strip(" +\t"):
+            parts.append("expr")
+        parts.append(m.group(1)
+                     .replace('\\"', '"')
+                     .replace("\\n", "\n")
+                     .replace("\\t", "\t")
+                     .replace("\\\\", "\\"))
+        at = m.end()
+    if arg[at:].strip(" +\t"):
+        parts.append("expr")
+    return "".join(parts)
+
+
+def inline_scripts(text):
+    """Every JavaScript block an ASH file writes into a page it is building."""
+    blocks, js, inside = [], [], False
+    for line in text.split("\n"):
+        m = APPEND_ARG.search(line)
+        if not m:
+            continue
+        built = ash_concat(m.group(1))
+        at = 0
+        while True:
+            if not inside:
+                opened = SCRIPT_OPEN.search(built, at)
+                if not opened:
+                    break
+                # <script src=...> loads a file that check_js_syntax already
+                # parses; only an inline one has source of its own in here.
+                if "src=" in opened.group(0).lower():
+                    at = opened.end()
+                    continue
+                inside, at = True, opened.end()
+            else:
+                closed = SCRIPT_CLOSE.search(built, at)
+                if not closed:
+                    js.append(built[at:])
+                    break
+                js.append(built[at:closed.start()])
+                blocks.append("".join(js))
+                js, inside = [], False
+                at = closed.end()
+    # An unclosed block is still worth parsing: the missing </script> is itself
+    # the kind of thing this is here to find.
+    if js:
+        blocks.append("".join(js))
+    return [b for b in blocks if b.strip()]
+
+
+def node_complaint(stderr):
+    # node --check on stdin leads with "[stdin]:3" and the offending line, and
+    # says what is actually wrong several lines down. Report that line: the
+    # position is worthless here anyway, since the JavaScript was assembled out
+    # of out.append() calls and its line 3 is not a line of any file.
+    lines = [l.strip() for l in stderr.strip().split("\n") if l.strip()]
+    for l in lines:
+        if "Error: " in l or l.endswith("Error"):
+            return l
+    return lines[0] if lines else "failed"
+
+
+def check_injected_js(files, fail):
+    for f in sorted(files):
+        if not f.endswith(".ash"):
+            continue
+        for js in inline_scripts(read(f)):
+            done = node(["--check", "-"], input=js)
+            if done is None:
+                fail(f, "needs node to parse the script this page writes")
+            elif done.returncode != 0:
+                fail(f, "writes JavaScript into its own page that will not "
+                        "parse: " + node_complaint(done.stderr))
 
 
 def check_assets(files, fail, shipped):
@@ -332,10 +454,10 @@ def check_tests(files, fail):
     for f in sorted(files):
         if not f.startswith("tests/") or not f.endswith(".test.js"):
             continue
-        done = subprocess.run(
-            ["node", f], capture_output=True, text=True
-        )
-        if done.returncode != 0:
+        done = node([f])
+        if done is None:
+            fail(f, "needs node to run this")
+        elif done.returncode != 0:
             detail = (done.stderr or done.stdout).strip().splitlines()
             fail(f, "; ".join(detail[-4:]) or "failed")
 
@@ -394,6 +516,46 @@ def check_row_classes(files, fail):
                             " it will stop being a table row")
 
 
+# NO MEDIA-PREFERENCE QUERIES, EITHER OF THEM, AND BOTH DELIBERATELY.
+#
+# Dark mode: nwi_relay.css had a `prefers-color-scheme: dark` block once and it
+# made the page unreadable. This page loads KoL's own /images/styles.css first,
+# so that it looks like the rest of the relay browser, and that sets a white
+# background unconditionally -- so honouring the browser's preference painted
+# pale text on a white page. The reasoning is written out at the foot of
+# nwi_relay.css; this is what stops it being undone by somebody adding dark
+# rules to a new box in good faith, which is a thing that reads as an
+# improvement in a diff and can only be caught by looking at the page with a
+# dark system.
+#
+# Reduced motion: a standing instruction for this account. Nothing here is to
+# change behaviour when that setting is on.
+#
+# A sibling repository does the opposite check -- it requires every dark query
+# to name its theme attribute -- because it owns its page's background and has
+# a three-state setting. This one owns neither, so the right rule here is the
+# absence, not the pairing.
+#
+# Comments are blanked first, and to the same number of lines so the reported
+# line is the line in the file: the explanation at the foot of nwi_relay.css
+# names `prefers-color-scheme: dark` in prose, and would otherwise report
+# itself.
+MEDIA_PREF = re.compile(r"@media[^{]*prefers-(?:color-scheme|reduced-motion)",
+                        re.I)
+
+
+def check_media_prefs(files, fail):
+    for f in sorted(files):
+        if not f.endswith(".css"):
+            continue
+        css = CSS_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), read(f))
+        for m in MEDIA_PREF.finditer(css):
+            line = css.count("\n", 0, m.start()) + 1
+            fail(f, f"line {line} opens a {m.group(0).split('prefers-')[1]} "
+                    "query; this page has neither dark mode nor reduced-motion "
+                    "handling, both on purpose -- see the foot of nwi_relay.css")
+
+
 def main():
     files = tracked()
     shipped = set(files)
@@ -403,11 +565,13 @@ def main():
         problems.append(f"{where}: {what}")
 
     check_js_syntax(files, fail)
+    check_injected_js(files, fail)
     check_assets(files, fail, shipped)
     check_imports(files, fail, shipped)
     check_ash_symbols(files, fail, shipped)
     check_ash_reserved(files, fail)
     check_row_classes(files, fail)
+    check_media_prefs(files, fail)
     check_tests(files, fail)
 
     if problems:
@@ -418,8 +582,10 @@ def main():
 
     js = sum(1 for f in files if f.endswith(".js"))
     ash = sum(1 for f in files if f.endswith(".ash"))
-    print(f"ok: {js} js files parse; assets, imports, ash symbols and reserved"
-          f" words all check out across {ash} ash files")
+    css = sum(1 for f in files if f.endswith(".css"))
+    print(f"ok: {js} js files parse, and the script the pages write; assets,"
+          f" imports, ash symbols and reserved words all check out across"
+          f" {ash} ash files; {css} css files carry no media-preference query")
     return 0
 
 

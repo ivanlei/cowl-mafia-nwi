@@ -126,6 +126,19 @@ nwi_move nwiOpen(int minutes) {
 		out.why = "a game is already running (" + nwiPhase() + ")";
 		return out;
 	}
+	// A WINDOW OF NOUGHT IS NOT A WINDOW. Nothing bounded this: the page's own
+	// field carried min='1' and nothing enforced it, and neither the API nor
+	// the gCLI looked at the number at all. `nwi open 0` set closeAt to now,
+	// so nwiWarningDue() answered at once, the page fired the final warning on
+	// its first poll, and with nwiAutoClose on it closed straight after --
+	// signups opened and closed inside one tick, in front of a channel that
+	// had just been told there was a game. A negative number did the same.
+	//
+	// Corrected to the setting rather than refused, because the host has just
+	// told a room a game is starting and the useful answer to a fumbled number
+	// is the window they normally use. Both callers come through here, which is
+	// why it is here and not in either of them.
+	if (minutes < 1) minutes = nwiSignupMinutes();
 	string id = nwiStart();
 	int closeAt = (now_to_int() / 1000) + (minutes * 60);
 	nwiWrite("closeAt", closeAt.to_string());
@@ -166,11 +179,15 @@ nwi_move nwiOpen(int minutes) {
 
 // --- The ladder ----------------------------------------------------------------
 
-int nwiCloseAt() {
-	foreach key, value in nwiRead() {
+int nwiCloseAt(string [string] rows) {
+	foreach key, value in rows {
 		if (key == "closeAt" && value.is_integer()) return value.to_int();
 	}
 	return 0;
+}
+
+int nwiCloseAt() {
+	return nwiCloseAt(nwiRead());
 }
 
 // The warning this many minutes out, in the words a host says it in: KoL chat
@@ -195,12 +212,16 @@ string nwiWarningWord(int minutes) {
 	return minutes + " minute";
 }
 
-boolean nwiWarned(int minutes) {
+boolean nwiWarned(int minutes, string [string] rows) {
 	string want = "warned:" + minutes;
-	foreach key, value in nwiRead() {
+	foreach key, value in rows {
 		if (key == want) return true;
 	}
 	return false;
+}
+
+boolean nwiWarned(int minutes) {
+	return nwiWarned(minutes, nwiRead());
 }
 
 // Which warning is due, or 0 for none. The LARGEST due one that has not gone
@@ -253,8 +274,12 @@ int [int] nwiLadderRungs() {
 	return out;
 }
 
-int nwiWarningDue() {
-	int closeAt = nwiCloseAt();
+// THE EXPENSIVE ONE, and the reason the rest of these grew a rows-taking half
+// at the same time: it reads closeAt, then the rungs, then asks nwiWarned()
+// once PER RUNG. Every one of those folded the game file again, so a five-rung
+// ladder cost seven reads of its own inside a poll that had already read it.
+int nwiWarningDue(string [string] rows) {
+	int closeAt = nwiCloseAt(rows);
 	if (closeAt == 0 || nwiPhase() != "signups") return 0;
 	int left = closeAt - (now_to_int() / 1000);
 
@@ -262,12 +287,12 @@ int nwiWarningDue() {
 	// before the rungs rather than after them: at zero seconds left every rung
 	// is "due", so a page opened late would otherwise walk down the whole
 	// ladder saying things that stopped being true minutes ago.
-	if (left <= 0) return nwiWarned(0) ? 0 : -1;
+	if (left <= 0) return nwiWarned(0, rows) ? 0 : -1;
 
 	int best = 0;
 	foreach i, minutes in nwiLadderRungs() {
 		if (minutes <= 0) continue;
-		if (nwiWarned(minutes)) continue;
+		if (nwiWarned(minutes, rows)) continue;
 		// Due once the time left has fallen to it -- and THE SMALLEST such
 		// rung, not the largest. They are both right while a host is watching
 		// the clock, because the rungs come due one at a time. They differ the
@@ -277,6 +302,10 @@ int nwiWarningDue() {
 		if (left <= minutes * 60 && (best == 0 || minutes < best)) best = minutes;
 	}
 	return best;
+}
+
+int nwiWarningDue() {
+	return nwiWarningDue(nwiRead());
 }
 
 nwi_move nwiWarn(int minutes) {
@@ -432,6 +461,20 @@ nwi_move nwiPicksOpen() {
 	nwi_move out;
 	if (nwiPhase() != "shelf") {
 		out.why = "read the shelf first";
+		return out;
+	}
+	// AND NOT TO AN EMPTY ROOM. The shelf is checked below and the prizes
+	// after it; whether anybody is actually playing was not. A game nobody
+	// joined advanced to picks and said "PM me the name of an item you want"
+	// to a channel with no players in it.
+	//
+	// What looked like the guard for this was nwiRosterLine(), which answers
+	// `why` = "nobody signed up" -- but it does not stop anything. nwiMoveSaid()
+	// copies that `why` onto a move which then goes on to set ok, so the
+	// refusal was written down and ignored. Checked here, with the other
+	// preconditions, where returning actually refuses.
+	if (nwiPlayerCount() == 0) {
+		out.why = "nobody signed up";
 		return out;
 	}
 	if (count(nwiShelf()) == 0) {
@@ -646,6 +689,11 @@ nwi_move nwiTallyUp() {
 		return out;
 	}
 	nwi_tally got = nwiTally();
+	// AFTER the advance, so a line only goes out if the picks really closed:
+	// nwiAdvance() refuses from the wrong phase and this returns above it.
+	// Said rather than announced, and said before the winners -- see
+	// nwiSayPicksClosed().
+	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), nwiSayPicksClosed()));
 	out.ok = true;
 	out.note = count(got.winners) + " winners, " + count(got.contested)
 		+ " item(s) nobody gets";

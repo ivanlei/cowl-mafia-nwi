@@ -217,6 +217,27 @@
 			&& type !== 'button' && type !== 'submit';
 	}
 
+	// WHAT A BUTTON PRESS MAY DO while something else is already in flight.
+	// Three answers, and the middle one is the whole reason this exists.
+	//
+	// One flag used to mean both "a stage move is running" and "anything at
+	// all is running", and a settings field saving itself set it. A text
+	// field's change fires on BLUR, so pressing a button straight after
+	// typing in one sends the save first and the press lands a millisecond
+	// later, into a page that was busy -- and move() dropped it, silently.
+	// The host pressed Open signups, nothing happened, and pressing it again
+	// worked, which is what "it needed pressing twice" was. Measured in a
+	// browser, not reasoned about: the gesture sent `do=set` and no `do=open`.
+	//
+	// So a press WAITS for a save -- the save takes one round trip and the
+	// press is still what the host meant -- and is REFUSED only while another
+	// stage move is running, which is the double-press this guard was for:
+	// pressing Close twice must not close twice.
+	function pressNow(moving, stageMove) {
+		if (stageMove) return 'refuse';
+		return moving ? 'wait' : 'go';
+	}
+
 	var CHANNELS = [
 		{channel: 'talkie', pref: 'nwiSayInTalkie'},
 		{channel: 'clan', pref: 'nwiSayInClan'},
@@ -317,7 +338,7 @@
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
 			REMOVABLE: REMOVABLE, canRemove: canRemove,
 			countdown: countdown, warningLabel: warningLabel,
-			CHANNELS: CHANNELS, typingIn: typingIn,
+			CHANNELS: CHANNELS, typingIn: typingIn, pressNow: pressNow,
 			toSay: toSay, notYetHeld: notYetHeld,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
@@ -335,6 +356,10 @@
 	// poll, and a poll answer that arrives after a move has started is thrown
 	// away rather than painted over the move's own result.
 	var moving = false;
+	// ...and whether what is in flight is a stage move rather than a settings
+	// or roster save. A poll must stand aside for either; a button press only
+	// for the first. See pressNow().
+	var movingStage = false;
 	var polling = false;
 	var timer = null;
 
@@ -365,12 +390,24 @@
 		kick: 'kicking, and opening their spots…'
 	};
 
-	function move(what, arg) {
-		if (moving) return;
+	function move(what, arg, tries) {
+		var left = tries === undefined ? 40 : tries;
+		var may = pressNow(moving, movingStage);
+		if (may === 'refuse') return;
+		if (may === 'wait') {
+			// The same ten seconds rowMove() gives up after, and for the same
+			// reason: a page that keeps a press for ever is worse than one
+			// that says it lost it.
+			if (left <= 0) { setStatus('busy -- that press did not go through'); return; }
+			setTimeout(function () { move(what, arg, left - 1); }, 250);
+			return;
+		}
 		moving = true;
+		movingStage = true;
 		setStatus(BUSY[what] || 'working…');
 		ask(what, arg, null, function (answer) {
 			moving = false;
+			movingStage = false;
 			draw(answer);
 		});
 	}
