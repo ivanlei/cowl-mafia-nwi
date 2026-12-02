@@ -66,7 +66,13 @@ void plant(string id, string [int] players, item [string] picks, item [int] shel
 		nwiWrite("shelf:at", (now_to_int() / 1000).to_string());
 		nwiWrite("shelf:gen", "1");
 	}
-	foreach who, what in picks nwiSetPick(who, what, what.to_string(), "taken");
+	// "" AND NOT "taken", which no production path has ever written: nwiSetPick()
+	// documents exactly two states, `held` for a pick sent before the shelf was
+	// up and "" for every settled one. Harmless today, since nwiRematch() is
+	// the only reader of the state and it only looks for `held` -- but a
+	// fixture that does not match the format is a fixture that stops being
+	// evidence the moment somebody trusts it.
+	foreach who, what in picks nwiSetPick(who, what, what.to_string(), "");
 }
 
 void main() {
