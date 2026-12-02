@@ -251,6 +251,23 @@ check('every channel has a preference',
 check('and no two share one',
 	new Set(nwi.CHANNELS.map(function (c) { return c.pref; })).size, 3);
 
+// --- What a button press may do ----------------------------------------------
+//
+// A press used to be dropped whenever anything at all was in flight, and a
+// settings field saving itself counts: a text field's change fires on BLUR, so
+// pressing a button straight after typing in one puts a save on the wire a
+// millisecond before the press. That is "it needed pressing twice".
+
+check('a press with nothing in flight goes', nwi.pressNow(false, false), 'go');
+
+check('a press during a settings save waits rather than vanishing',
+	nwi.pressNow(true, false), 'wait');
+
+// The guard this was always for, and it stays: pressing Close twice must not
+// close twice.
+check('a press during another stage move is refused',
+	nwi.pressNow(true, true), 'refuse');
+
 // --- What a repaint may not throw away ---------------------------------------
 //
 // The console repaints every three seconds and a repaint replaces the element
