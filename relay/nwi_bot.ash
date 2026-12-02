@@ -9,8 +9,18 @@
 //   it reads a preference to find the stage, which costs nothing;
 //   it reads the game's own file, which is a few dozen lines;
 //   it matches against a shelf that was cached when the host said the shelf
-//   was ready, so there is NO page fetch here, ever;
+//   was ready, so a signup or a pick makes NO page fetch at all;
 //   and it sends exactly one private message.
+//
+// WITH ONE EXCEPTION, WRITTEN DOWN BECAUSE THE RULE ABOVE USED TO CLAIM THERE
+// WAS NONE: the shelf command. nwiBotShelf() mails the shelf list, and
+// nwiKmail() is a real KoL round trip per message -- plus a nwiPace() wait
+// before each, and a /whois behind get_player_id() if the sender's id is not
+// already cached, which it normally is from their own PM. A forty-prize shelf
+// is two kmails, so somebody typing it costs this thread a couple of requests
+// and a couple of gaps. Bounded (see NWI_GAP_MAX) and rare, since it takes a
+// player deliberately asking, but it is not nothing and it is not what the
+// three lines above promised.
 //
 // Everything expensive -- reading the Display Case, announcing, tallying,
 // sending prizes -- belongs to the console and the gCLI, where it can take as
@@ -149,6 +159,14 @@ record nwi_late {
 
 nwi_late nwiBotLateJoin(string sender, string said) {
 	nwi_late out;
+	// THE SAME DOOR AS THE OTHER TWO. nwiBotSignup() and nwiBotPick() both
+	// filter at the top so that the matcher, the record and the console cannot
+	// disagree about what somebody typed; this one stored the raw message, so
+	// one roster row kept characters every other row had spaced out. It was
+	// never unsafe -- nwiPlayerTo() strips the field separator, nwiRecordSafe()
+	// the line separators, and nwiQuote() everything JSON minds -- it was just
+	// the one row that did not match the others.
+	said = nwiSaidClean(said);
 	if (nwiOpenSpots() <= 0) return out;
 	if (!nwiJoin(sender, said)) return out;
 	nwiFillSpot();

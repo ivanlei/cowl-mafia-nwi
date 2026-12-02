@@ -95,6 +95,19 @@ nwi_move nwiOpen(int minutes) {
 		out.why = "a game is already running (" + nwiPhase() + ")";
 		return out;
 	}
+	// A WINDOW OF NOUGHT IS NOT A WINDOW. Nothing bounded this: the page's own
+	// field carried min='1' and nothing enforced it, and neither the API nor
+	// the gCLI looked at the number at all. `nwi open 0` set closeAt to now,
+	// so nwiWarningDue() answered at once, the page fired the final warning on
+	// its first poll, and with nwiAutoClose on it closed straight after --
+	// signups opened and closed inside one tick, in front of a channel that
+	// had just been told there was a game. A negative number did the same.
+	//
+	// Corrected to the setting rather than refused, because the host has just
+	// told a room a game is starting and the useful answer to a fumbled number
+	// is the window they normally use. Both callers come through here, which is
+	// why it is here and not in either of them.
+	if (minutes < 1) minutes = nwiSignupMinutes();
 	string id = nwiStart();
 	int closeAt = (now_to_int() / 1000) + (minutes * 60);
 	nwiWrite("closeAt", closeAt.to_string());
