@@ -121,6 +121,68 @@ string [string] nwiRead() {
 	return nwiReadGame(nwiGameId());
 }
 
+// --- Channel lines nothing could say at the time -------------------------------
+//
+// A CHANNEL LINE CAN ONLY BE POSTED BY THE BROWSER. KoLmafia refuses
+// submitnewchat.php from a script, so every announcement is built in ASH and
+// handed to the console, which posts it -- see nwi_said.toPage in nwi_chat.ash
+// and sayThem() in nwi_relay.js.
+//
+// That works for a move the console asked for, because the grafs ride back in
+// the answer. It does not work for a move the CHATBOT made: nothing asked the
+// chatbot for a response, so there is nowhere for a graf to ride. The late-join
+// announcement was written, shipped and never once said for exactly that
+// reason -- nwiSayIn() built the graf, handed it back, and nwiChat() dropped
+// it on the floor. The guard meant to catch that asked whether a line had been
+// BUILT, which it had; and in a dry run it looked right, because a dry run
+// prints the graf itself.
+//
+// So a graf with no page to carry it is parked here, in the record, and the
+// console says it on its next poll. The record is already the thing both sides
+// share and it already survives a restart, which a queue in memory would not.
+//
+// ONE ATTEMPT EACH, NEVER A RETRY LOOP. The console clears a parked graf when
+// it takes it, whether or not KoL accepted it, and shows a refusal on the page
+// the way it already does for a line a move handed over. Retrying would mean a
+// line KoL is refusing -- the day's chat cap, most likely -- going back at it
+// every three seconds for the rest of the game.
+string [int] nwiParked(string [string] rows) {
+	string [int] out;
+	foreach key, value in rows {
+		if (!key.starts_with("park:")) continue;
+		// Cleared once the console has taken it, the same way an empty value
+		// means a withdrawn pick in nwiPicks().
+		if (value == "") continue;
+		out[key.substring(5).to_int()] = value;
+	}
+	return out;
+}
+
+string [int] nwiParked() {
+	return nwiParked(nwiRead());
+}
+
+// Counting cleared rows too, so an id is never reused: the console clears
+// "everything up to N", which only means anything while ids rise.
+void nwiParkGraf(string graf) {
+	if (graf == "") return;
+	int next = 0;
+	foreach key, value in nwiRead() {
+		if (!key.starts_with("park:")) continue;
+		int n = key.substring(5).to_int();
+		if (n >= next) next = n + 1;
+	}
+	nwiWrite("park:" + next, graf);
+}
+
+// Everything the console reports taking, cleared in one write each. Cleared
+// rather than removed, because the record is append-only.
+void nwiUnparkUpto(int highest) {
+	foreach n, graf in nwiParked() {
+		if (n <= highest) nwiWrite("park:" + n, "");
+	}
+}
+
 // --- The index of games ------------------------------------------------------
 //
 // AN INDEX IS THE ONLY WAY TO FIND A PAST GAME. ASH cannot list a directory:

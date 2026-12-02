@@ -313,5 +313,71 @@ check('nor a field somewhere else on the page',
 check('nothing focused, nothing to protect', nwi.typingIn(box, null), false);
 check('and no region is not a region', nwi.typingIn(null, outside), false);
 
+// --- What there is to say, and where it came from ----------------------------
+//
+// THE BUG THIS PINS. A channel line can only be posted by this page. A move
+// the host pressed carries its lines back in `did`, and that worked. A move
+// the CHATBOT made -- a stranger taking the spot a kick left open -- has no
+// answer to carry anything, so its lines are parked in the game record and
+// arrive on a plain poll instead, in `parked`. This function used to return
+// early whenever `did` was missing, which every poll is, so a parked line
+// could never have been seen and the late-join announcement had never once
+// been said outside a dry run.
+
+check('a move\'s own lines are said', nwi.toSay({ did: { say: ['/talkie hello'] } }),
+	[{ graf: '/talkie hello', parked: -1 }]);
+
+// THE ONE THAT WAS BROKEN: no `did` at all, which is what a poll answers with.
+check('a parked line on a plain poll is said too',
+	nwi.toSay({ parked: [{ n: 0, graf: '/talkie Birdy is in.' }] }),
+	[{ graf: '/talkie Birdy is in.', parked: 0 }]);
+
+// id 0 IS A REAL ID, which is why "nothing to clear" is -1 and not 0. Reading
+// it as falsy would leave the first parked line of every game uncleared, so it
+// would be said again on every poll for the rest of the game.
+// Mapped rather than indexed: [0].parked on an empty list throws, which ends
+// the whole suite instead of failing one check -- and an empty list is exactly
+// what this is here to catch.
+check('parked id 0 is kept as 0, not lost as falsy',
+	nwi.toSay({ parked: [{ n: 0, graf: '/talkie x' }] }).map(l => l.parked), [0]);
+
+check('both at once, the move\'s first',
+	nwi.toSay({ did: { say: ['/talkie mine'] },
+		parked: [{ n: 4, graf: '/talkie parked' }] }),
+	[{ graf: '/talkie mine', parked: -1 },
+	 { graf: '/talkie parked', parked: 4 }]);
+
+check('a poll with nothing to say says nothing', nwi.toSay({ phase: 'signups' }), []);
+check('and neither does no answer at all', nwi.toSay(null), []);
+// A move that said nothing still answers with an empty list rather than none.
+check('an empty say list is not a line', nwi.toSay({ did: { say: [] } }), []);
+
+// --- And not twice ------------------------------------------------------------
+//
+// A parked line stays in the record until the page reports taking it, and that
+// report goes out only when the queue empties. poll() stands aside for a move
+// and for another poll, but NOT for lines still going out -- so the 3-second
+// poll lands mid-drain, the record still holds the line, and without this the
+// room hears it twice.
+
+const held = { 4: true };
+check('a parked line already in hand is not taken again',
+	nwi.notYetHeld([{ graf: '/talkie x', parked: 4 }], held), []);
+check('a different parked line still is',
+	nwi.notYetHeld([{ graf: '/talkie y', parked: 5 }], held),
+	[{ graf: '/talkie y', parked: 5 }]);
+// A move's line carries no id and nothing re-delivers it, so it is always new
+// -- two of them with the same words are two things to say, not one.
+check('a move\'s own line is always new, even word for word',
+	nwi.notYetHeld([{ graf: '/talkie x', parked: -1 },
+		{ graf: '/talkie x', parked: -1 }], held),
+	[{ graf: '/talkie x', parked: -1 }, { graf: '/talkie x', parked: -1 }]);
+// id 0 again: `held[0]` must be consulted, and 0 must not read as "no id".
+check('and id 0 is held like any other',
+	nwi.notYetHeld([{ graf: '/talkie z', parked: 0 }], { 0: true }), []);
+check('nothing held, nothing dropped',
+	nwi.notYetHeld([{ graf: '/talkie z', parked: 0 }], Object.create(null)),
+	[{ graf: '/talkie z', parked: 0 }]);
+
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

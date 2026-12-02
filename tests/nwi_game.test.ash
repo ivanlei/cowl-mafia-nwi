@@ -548,6 +548,62 @@ void main() {
 		late.toldPlayer.text[0].contains_text("right away"), true);
 	check("and it is not the bare confirmation",
 		late.toldPlayer.text[0] == nwiSayConfirmed(), false);
+	// --- AND IT ACTUALLY REACHES THE CHANNEL ---------------------------------
+	//
+	// EVERY CHECK ABOVE ASKS WHETHER THE LINE WAS BUILT, and all of them
+	// passed for as long as the announcement was never once said. A channel
+	// line can only be posted by the console; a move the host pressed hands
+	// its lines back in the answer, and the chatbot has no answer to hand
+	// anything back in, so nwiChat() dropped this one on the floor. It is
+	// parked in the record now and the console says it on its next poll --
+	// see nwiParked() in nwi_game.ash.
+	//
+	// A DRY RUN PARKS NOTHING, which is this suite's own state and the first
+	// thing to pin: parking a dry run's lines would mean a dry run really
+	// saying things a few seconds later, out of the console.
+	check("a dry run parks nothing", count(nwiParked()), 0);
+
+	// The live path is exercised directly rather than by turning the dry run
+	// off. nwiBotLateJoin() also sends a private message, and this suite must
+	// not send one -- the same reason plantShelf() writes a shelf instead of
+	// fetching one.
+	nwi_said pretend;
+	pretend.text[0] = "/" + nwiHomeChannel() + " nwiPlayerHinge is in. PM your pick now please!";
+	pretend.toPage = true;
+	nwiParkSaid(pretend);
+	string [int] parked = nwiParked();
+	check("a channel line with no page to say it is parked", count(parked), 1);
+	int parkedId = -1;
+	foreach n, graf in parked parkedId = n;
+	check("and it is the line that was built",
+		parked[parkedId].contains_text("nwiPlayerHinge is in"), true);
+
+	// CLEARED BY WHAT THE CONSOLE SAYS IT TOOK, and not by more than that: a
+	// line queued behind the one it got to is still owed.
+	nwiUnparkUpto(parkedId - 1);
+	check("a report short of it leaves it parked", count(nwiParked()), 1);
+	nwiUnparkUpto(parkedId);
+	check("the report that took it clears it", count(nwiParked()), 0);
+
+	// IDS NEVER COME ROUND AGAIN. "Everything up to N" only means anything
+	// while they rise, and a cleared row is still a row in an append-only
+	// record -- so the count has to come from the rows, not from what is live.
+	nwiParkSaid(pretend);
+	string [int] reparked = nwiParked();
+	int secondId = -1;
+	foreach n, graf in reparked secondId = n;
+	check("the next parked line gets an id of its own", secondId > parkedId, true);
+	nwiUnparkUpto(secondId);
+	check("and nothing is left parked", count(nwiParked()), 0);
+
+	// AND THE DRY-RUN RULE FROM THE OTHER SIDE: toPage is what decides, not
+	// whether there is text, because a dry run fills the text and prints it.
+	nwi_said quiet;
+	quiet.text[0] = "/" + nwiHomeChannel() + " this must never be said";
+	quiet.toPage = false;
+	nwiParkSaid(quiet);
+	check("a line a dry run already printed is not parked", count(nwiParked()), 0);
+
 	nwiChat("nwiPlayerTrellis", "me too?", "");
 	check("the next one is too late", nwiPlayerCount(), 6);
 
