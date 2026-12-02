@@ -36,6 +36,37 @@ void nwiMoveSaid(nwi_move move, nwi_said said) {
 	if (said.why != "" && move.why == "") move.why = said.why;
 }
 
+// THE SAME THING, FOR A MOVE THAT MIGHT NOT LIVE TO ANSWER.
+//
+// nwiMoveSaid() hands a channel line back in the answer and the page says it.
+// That is right for every move whose last act is to answer -- but nwiWinners()
+// reads the winners out and THEN sends twenty-eight prizes, and a send can end
+// the script where it stands: cli_execute("send ...") can leave KoLmafia's
+// error state set, and BasicScope.execute() then exits, so nwi_api.ash never
+// writes the response at all. The page gets an empty body, says "The script
+// did not answer. Is it installed?", and the winners line -- which only ever
+// existed in that response -- is gone. The room is told nothing, by a move
+// that did send the prizes.
+//
+// Parked instead, so the line outlives the response. It is written to the
+// record before the sends start, and nwiStateJson() reads the record after the
+// move, so an answer that DOES arrive still carries it and nothing is delayed.
+// An answer that never arrives leaves it parked for the next poll.
+//
+// NOT INTO move.say AS WELL. The page would then say it twice from one answer,
+// once out of `did` and once out of `parked`. The parked copy is the one that
+// survives, so it is the only one.
+void nwiMoveParked(nwi_move move, nwi_said said) {
+	if (said.toPage) {
+		nwiParkSaid(said);
+		return;
+	}
+	// A dry run, or a refusal with nothing said: there is nothing to park, and
+	// the page's record of the move should still show it either way. Exactly
+	// the split nwiMoveSaid() already makes.
+	nwiMoveSaid(move, said);
+}
+
 // Names, comma-joined, the way a host reads a list out.
 string nwiJoinNames(string [int] names) {
 	string out = "";
@@ -689,7 +720,9 @@ nwi_move nwiWinners() {
 		if (list != "") list = list + ", ";
 		list = list + nwiShown(who) + " (" + nwiItemName(what) + ")";
 	}
-	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
+	// PARKED, NOT HANDED BACK: the sends below can take this response with
+	// them and the announcement with it. See nwiMoveParked().
+	nwiMoveParked(out, nwiSayIn(nwiHomeChannel(),
 		nwiFill(nwiSayWinners(), "names", list)));
 	if (nwiPhase() == "tally") nwiAdvance("prizes");
 
