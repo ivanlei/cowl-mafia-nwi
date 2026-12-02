@@ -231,7 +231,9 @@
 
 	function hGames(body) {
 		note(body, countWord(history.games.length, 'game') + ' on record, newest first.');
-		var table = el('table', 'nwi-table nwi-hgames');
+		// nwi-hgames went with the view when it moved to its own page: no rule
+		// in nwi_relay.css and nothing selects it.
+		var table = el('table', 'nwi-table');
 		history.games.forEach(function (g) {
 			var tr = el('tr');
 			tr.appendChild(el('td', 'nwi-hwhen', g.when));
@@ -371,15 +373,23 @@
 	}
 
 	// item name -> every shelf it has been on
-	function hItemIndex() {
-		var by = {};
-		history.games.forEach(function (g) {
+	function itemIndexOf(games) {
+		// Object.create(null), not {} -- see hPlayerIndex(). Item names come
+		// from KoL rather than from a player, so none of them is "constructor"
+		// today; the index is built the same way anyway, because the reason the
+		// other one broke was that nobody thought about its keys either.
+		var by = Object.create(null);
+		games.forEach(function (g) {
 			g.prizes.forEach(function (p) {
 				if (p.qty === 0) return;          // picked, but not off this shelf
 				(by[p.item] || (by[p.item] = [])).push({ game: g, p: p });
 			});
 		});
 		return by;
+	}
+
+	function hItemIndex() {
+		return itemIndexOf(history.games);
 	}
 
 	function hByItem(body) {
@@ -433,16 +443,40 @@
 	}
 
 	// player -> every game they were in
-	// KEYED ON WHAT THE HOST CALLS THEM, because that is what a prize row's
-	// `shown` holds and the two have to meet. KoL's own name rides along so
-	// the search can find them under either -- see where() in hFinder.
-	function hPlayerIndex() {
-		var by = {};
+	//
+	// KEYED ON KOL'S OWN NAME, which is the only unique thing a player has.
+	// This was keyed on the nickname, and a nickname is whatever the player
+	// last asked to be called -- "last one wins, nothing outranks anything",
+	// see nwiSetNickname() -- so a player could !nick themselves to another
+	// player's nickname, or to another player's bare KoL name, and the two
+	// histories became one row whose "KoL knows them as" line named the wrong
+	// person.
+	//
+	// The nickname still rides along, and the finder searches both, so a host
+	// types either and finds them -- see nameHit() in nwi_common.js. What
+	// changed is only which of the two has to be unique.
+	//
+	// AND Object.create(null) RATHER THAN {}. A bare object inherits
+	// Object.prototype, so `by[w.shown]` was truthy for a key of
+	// "constructor", "toString", "valueOf" or "__proto__" -- the inherited
+	// member -- the `||` short-circuited, and `o.games` was undefined. One
+	// "!nick constructor" therefore threw out of here on every later press of
+	// By Player, and drawHistory() has already emptied the page by then, so it
+	// rendered as tabs over nothing with no clue why. Every one of those names
+	// survives nwiCleanNick(): NWI_NICK_OK carries the letters and the
+	// underscore.
+	function playerIndexOf(games) {
+		var by = Object.create(null);
 		function seat(w, g, p, gone) {
-			var o = by[w.shown] || (by[w.shown] = { who: w.who, games: [] });
+			var o = by[w.who] || (by[w.who]
+				= { who: w.who, shown: w.shown, when: '', games: [] });
+			// The nickname from their LATEST game, chosen by game id rather
+			// than by whichever order the games arrive in, so the row reads
+			// the same every time it is drawn.
+			if (g.id > o.when) { o.shown = w.shown; o.when = g.id; }
 			o.games.push({ game: g, p: p, gone: gone });
 		}
-		history.games.forEach(function (g) {
+		games.forEach(function (g) {
 			g.playing.forEach(function (w) {
 				var mine = null;
 				g.prizes.forEach(function (p) {
@@ -455,13 +489,24 @@
 		return by;
 	}
 
+	// Taking the games rather than reading `history` itself, so the keying
+	// above can be checked without a page, a fetch or a game on disk. The
+	// prototype trap and the shared-nickname merge are both decisions about
+	// keys, which is exactly the kind of thing a test can state in a line.
+	function hPlayerIndex() {
+		return playerIndexOf(history.games);
+	}
+
 	function hByPlayer(body) {
 		var by = hPlayerIndex();
 		var names = Object.keys(by);
 		note(body, countWord(names.length, 'player') + ' have been in a game.');
+		// name is KoL's, alt is the nickname -- the other way round to before,
+		// because `name` is what hFinder hands back as the key and the key is
+		// now KoL's name. nameHit() searches both, so either still finds them.
 		hFinder(body, 'A player, by either name\u2026',
 			names.map(function (n) {
-				return { name: n, alt: by[n].who, n: by[n].games.length,
+				return { name: n, alt: by[n].shown, n: by[n].games.length,
 					note: countWord(by[n].games.length, 'game') };
 			}), hPlayer, function (n) { hPlayer = n; drawHistory(); });
 
@@ -479,15 +524,23 @@
 			[(won + lost) ? Math.round(won / (won + lost) * 100) + '%' : '\u2014',
 				'of their picks won']]);
 		// Said under the numbers, since "10 games" above already counts them.
-		if (by[hPlayer].who !== hPlayer) {
-			note(body, 'KoL knows them as ' + by[hPlayer].who + '.');
+		// The other way round to before: the heading is KoL's name now, so the
+		// thing worth adding is what the host calls them.
+		if (by[hPlayer].shown !== hPlayer) {
+			note(body, 'The host calls them ' + by[hPlayer].shown + '.');
 		}
 		if (gone) note(body, 'Kicked or removed from ' + countWord(gone, 'game') + '.');
 
 		var table = el('table', 'nwi-prizes');
 		mine.slice().sort(function (a, b) { return a.game.id < b.game.id ? 1 : -1; })
 			.forEach(function (a) {
-				if (a.p) { hPrizeRow(table, a.p, { when: a.game.when, mine: hPlayer }); return; }
+				// mine is matched against the names in a prize row's `shown`
+				// (see hPrizeRow), so it is the nickname and not the key.
+				if (a.p) {
+					hPrizeRow(table, a.p,
+						{ when: a.game.when, mine: by[hPlayer].shown });
+					return;
+				}
 				// No prize, so no quantity cell either -- the columns have
 				// to line up with the rows that do have one.
 				var tr = el('tr', 'unwanted');
@@ -507,7 +560,8 @@
 
 
 	if (typeof module !== 'undefined' && module.exports) {
-		module.exports = { H_OUT: H_OUT, hCount: hCount, HEADING: HEADING };
+		module.exports = { H_OUT: H_OUT, hCount: hCount, HEADING: HEADING,
+			playerIndexOf: playerIndexOf, itemIndexOf: itemIndexOf };
 	}
 	if (typeof document === 'undefined') return;
 

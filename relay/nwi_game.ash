@@ -410,24 +410,36 @@ void nwiRemove(string player) {
 	nwiWrite(nwiPickKey(player), "");
 }
 
-int nwiPlayerCount() {
+// THE ROWS-TAKING HALF, which every one of these now has, for the reason
+// nwiStateJson() gives: one answer should describe one moment. The no-argument
+// version is for a caller with nothing else to do; a caller already holding the
+// rows passes them, and gets numbers that agree with the roster beside them.
+int nwiPlayerCount(string [string] rows) {
 	int n = 0;
-	foreach key, who in nwiPlayers() if (who.state == "in") n = n + 1;
+	foreach key, who in nwiPlayers(rows) if (who.state == "in") n = n + 1;
 	return n;
+}
+
+int nwiPlayerCount() {
+	return nwiPlayerCount(nwiRead());
 }
 
 // How many spots a kick has left open, which is what decides whether a PM from
 // somebody not signed up is a late entry or just chatter. The host's wording:
 // "First 2 PMs not signed up get the open spots."
-int nwiOpenSpots() {
+int nwiOpenSpots(string [string] rows) {
 	int kicked = 0;
 	int joinedSince = 0;
-	foreach key, value in nwiRead() {
+	foreach key, value in rows {
 		if (key == "spots:filled" && value.is_integer()) joinedSince = value.to_int();
 	}
-	foreach key, who in nwiPlayers() if (who.state == "kicked") kicked = kicked + 1;
+	foreach key, who in nwiPlayers(rows) if (who.state == "kicked") kicked = kicked + 1;
 	int open = kicked - joinedSince;
 	return open < 0 ? 0 : open;
+}
+
+int nwiOpenSpots() {
+	return nwiOpenSpots(nwiRead());
 }
 
 void nwiFillSpot() {
@@ -603,24 +615,32 @@ nwi_tally nwiTally() {
 // place.
 // When the picks opened, as a unix second, or 0 before they have. Written by
 // nwiPicksOpen() -- see nwiIdle() below for the one thing it is for.
-int nwiPicksAt() {
-	foreach key, value in nwiRead() {
+int nwiPicksAt(string [string] rows) {
+	foreach key, value in rows {
 		if (key == "picksAt" && value.is_integer()) return value.to_int();
 	}
 	return 0;
 }
 
-string [int] nwiMissing() {
+int nwiPicksAt() {
+	return nwiPicksAt(nwiRead());
+}
+
+string [int] nwiMissing(string [string] rows) {
 	string [int] out;
-	nwi_pick [string] picks = nwiPicks();
+	nwi_pick [string] picks = nwiPicks(rows);
 	int n = 0;
-	foreach key, who in nwiPlayers() {
+	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
 		if ((picks contains key) && picks[key].item > 0) continue;
 		out[n] = who.name;
 		n = n + 1;
 	}
 	return out;
+}
+
+string [int] nwiMissing() {
+	return nwiMissing(nwiRead());
 }
 
 // The stragglers worth chasing: everybody who has not picked AND has been
@@ -632,14 +652,14 @@ string [int] nwiMissing() {
 // clock starts when the picks opened, or when the player JOINED if they were
 // backfilled into somebody else's spot, since a player who arrived two minutes
 // ago has not been quiet for ten.
-string [int] nwiIdle() {
+string [int] nwiIdle(string [string] rows) {
 	int wait = nwiNudgeAfterMinutes() * 60;
-	int opened = nwiPicksAt();
+	int opened = nwiPicksAt(rows);
 	int at = now_to_int() / 1000;
 	string [int] out;
-	nwi_pick [string] picks = nwiPicks();
+	nwi_pick [string] picks = nwiPicks(rows);
 	int n = 0;
-	foreach key, who in nwiPlayers() {
+	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
 		if ((picks contains key) && picks[key].item > 0) continue;
 		int since = who.joined > opened ? who.joined : opened;
@@ -648,6 +668,10 @@ string [int] nwiIdle() {
 		n = n + 1;
 	}
 	return out;
+}
+
+string [int] nwiIdle() {
+	return nwiIdle(nwiRead());
 }
 
 // --- Moving from one stage to the next --------------------------------------

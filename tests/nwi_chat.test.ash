@@ -29,6 +29,10 @@
 // an empty channel rather than trusting its callers.
 
 import <nwi_chat.ash>
+// For nwiPhase() alone, which the live-game guard in main() reads. nwi_chat.ash
+// does not import nwi_game.ash -- what it says and where it says it does not
+// depend on what stage a game is at -- so the guard has to ask for it.
+import <nwi_game.ash>
 
 int failures = 0;
 
@@ -56,6 +60,31 @@ void ticks(boolean talkie, boolean games, boolean clan) {
 }
 
 void main() {
+	// NOT OVER A LIVE GAME, which is the guard nwi_game.test.ash and
+	// nwi_results.test.ash both carry and this one did not.
+	//
+	// It writes no phase and repoints no game, so the record is not in danger
+	// the way it is in those two. What it moves is where a game is PLAYED:
+	// nwiPlayIn goes to "clan" and then to "nonsense" to prove the fallback,
+	// and nwiTalkieFrequency to "" and then "7". Run during open signups, the
+	// console's radio and nwiHomeChannel() move under a running game, every
+	// line already said points at the old place, and the frequency is left
+	// tuned to a number nobody is listening on.
+	//
+	// And the one that outlives the run: nwiDryRun is turned OFF partway
+	// through, on purpose, to check that a live line is handed to the page. An
+	// abort anywhere between there and the restore at the foot of this file
+	// leaves a fresh install with the dry run off -- which is the single guard
+	// the whole project leans on. A note asking the reader to check `get
+	// nwiDryRun` afterwards was doing that job, and a note is a hope.
+	string live = nwiPhase();
+	if (live != "idle" && live != "done") {
+		print("nwi_chat: a game is live (" + live + ") -- not running over it.", "red");
+		print("Finish or abandon it first; this test moves nwiPlayIn and the"
+			+ " dry run.", "red");
+		return;
+	}
+
 	string wasDry = get_property("nwiDryRun");
 	string wasTalkie = get_property("nwiSayInTalkie");
 	string wasGames = get_property("nwiSayInGames");
@@ -190,7 +219,12 @@ void main() {
 	// prints and sends nothing.
 	nwi_said pm = nwiSayTo("nwiPlayerPliers", "a line");
 	check("a private message goes out from here", pm.sent, true);
-	check("a channel line never does", drySaid.sent, false);
+	// THE OTHER HALF OF THIS CONTRAST WAS toPage, NOT `sent`. A check on
+	// drySaid.sent sat here and pinned nothing: nwiAnnounce() never assigns
+	// `sent` at all, so it could only ever be false and the check could only
+	// ever pass. That is exactly why the live one further up was removed --
+	// and this one was left behind in the same breath. liveSaid.toPage and
+	// drySaid.toPage above are the statements that can fail.
 
 	// --- A shelf too long for one kmail ----------------------------------------
 	//
@@ -272,6 +306,36 @@ void main() {
 	check("below a ceiling it may send", nwiMaySend(), true);
 	set_property("nwiDailySendCap", "5");
 	check("at the ceiling it may not", nwiMaySend(), false);
+
+	// --- The two numbers a host can set to something harmful ----------------
+	//
+	// THE GAP IS PAID ON SOMEBODY ELSE'S THREAD NOW. nwiPace() waits it out
+	// with waitq(), and the chatbot runs inline on KoLmafia's chat poller --
+	// in stock KoLmafia, inside whatever chatbot script the host has
+	// installed. Two minutes a reply parks that thread, with the host's other
+	// handlers not running and incoming chat queued behind it.
+	string wasGap = get_property("nwiSendGapSeconds");
+	set_property("nwiSendGapSeconds", "120");
+	check("an absurd gap is capped", nwiSendGapSeconds(), NWI_GAP_MAX);
+	set_property("nwiSendGapSeconds", "5");
+	check("a sane one is left alone", nwiSendGapSeconds(), 5);
+	set_property("nwiSendGapSeconds", "-3");
+	check("and a negative one is no gap, not a negative wait",
+		nwiSendGapSeconds(), 0);
+	set_property("nwiSendGapSeconds", wasGap);
+
+	// A WINDOW OF NOUGHT IS NOT A WINDOW. nwiOpen() falls back to this when it
+	// is handed nought or less, so a setting of 0 made that fallback answer 0
+	// as well -- signups opening and closing inside one tick, which is the
+	// hole the fallback was closing.
+	string wasWindow = get_property("nwiSignupMinutes");
+	set_property("nwiSignupMinutes", "0");
+	check("a window of nought reads as the default", nwiSignupMinutes(), 30);
+	set_property("nwiSignupMinutes", "-5");
+	check("and so does a negative one", nwiSignupMinutes(), 30);
+	set_property("nwiSignupMinutes", "20");
+	check("a real one is its own", nwiSignupMinutes(), 20);
+	set_property("nwiSignupMinutes", wasWindow);
 
 	set_property("nwiDailySendCap", wasCap);
 	set_property("_nwiSent", wasSent);

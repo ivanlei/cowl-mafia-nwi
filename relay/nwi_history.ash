@@ -108,7 +108,15 @@ void nwiHistoryGame(buffer out, string id) {
 			string said = nwiPrizeStateIn(rows, pickers);
 			// Only when it is about THIS prize: a winner can only win one, but
 			// a record from a game that was re-run could say otherwise.
-			if (said.contains_text("|" + key)) sent = said;
+			//
+			// BY FIELD, NOT BY SUBSTRING. A sent row is state|id|count, so
+			// contains_text("|" + key) also matched the COUNT -- `ok|11107|308`
+			// contains "|308" and would have read as a row about item 308. No
+			// reachable case today, because a winner has one pick and so one
+			// sent row, but the test was weaker than the comment above it
+			// claimed and the fix costs a split.
+			string [int] field = said.split_string("\\|");
+			if (count(field) > 1 && field[1] == key) sent = said;
 		}
 		nwiHistoryPrize(out, f, what, prize.count, pickers, outcome, sent);
 		f = false;
