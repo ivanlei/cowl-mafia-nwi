@@ -23,10 +23,14 @@ is a setting, so they are your words and not this script's.
 **Takes the signups.** Any PM while signups are open is somebody joining —
 there is no keyword to get wrong — and each one gets a `Confirmed` back.
 
-**Shows you what everybody wrote,** beside their name, and gives you a
-**Remove** button. That is the other half of having no keyword: a PM about a
-mall price enters somebody too, and you are the one who can tell. A removal
-says nothing to them and sticks — nothing they send afterwards puts them back.
+**Shows you what everybody wrote,** beside their name, with a tick that takes
+them off. That is the other half of having no keyword: a PM about a mall price
+enters somebody too, and you are the one who can tell. Taking somebody off says
+nothing to them and sticks — nothing they send afterwards puts them back, only
+you can. There is an **Add player** box under the roster for the other
+direction, for somebody who asked in the channel rather than by PM; it checks
+with KoL that the name is real, because a misspelt one is a nudge sent to
+nobody and a prize that cannot be mailed, found at the end of the evening.
 
 **Reads the picks**, against your Display Case shelf and nothing else, and says
 each one back as it understood it. It copes with how people actually type:
@@ -46,13 +50,24 @@ falls back to a gift box when the winner is in Hardcore or Ronin, which is most
 of them. A winner it could not send to keeps a button of their own, and pressing
 the announcement again picks up whatever is left: nothing is ever sent twice.
 
+**And finishes the game, if you let it.** See
+[Letting it finish](#letting-it-finish) below. Once the story is told, what is
+left is a sequence rather than a decision, and **Complete game** hands it over:
+a prize nobody got every thirty seconds, then every winner with their prize
+behind them, then a thank-you, then the game closes. Anything you announced
+yourself is ticked off and not said again.
+
 ## What it does not do
 
-It does not write the reveal. It does not decide when anything happens: **every
-step from one stage to the next is yours**, because you are the one who knows
-whether the shelf is stocked, whether the stragglers have had long enough, and
-whether the story is ready. The only thing on a clock is the warning ladder, and
-it stays inside signups.
+It does not write the reveal. **Every step from one stage to the next is
+yours**, because you are the one who knows whether the shelf is stocked,
+whether the stragglers have had long enough, and whether the story is ready.
+
+Two things are not, and both are things you switch on. The warning ladder runs
+on a clock inside signups, and closes them when their time is up unless
+`nwiAutoClose` is off. And the end of a game is a sequence rather than a
+decision, so **Complete game** will read it out for you — after you have pressed
+that button and agreed to the question it asks.
 
 ## Installing
 
@@ -98,11 +113,64 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSendGapSeconds` | how far apart anything it says goes out |
 | `nwiDailySendCap` | a ceiling on how much it may say in a KoL day. **`0`, no ceiling**, which is the default: reaching one mid-game means a nudge that says nothing or a roster that stops half way. The pacing below is the guard that does the real work. |
 | `nwiShelfCommand` | what a player types to be sent the prize list (default `!shelf`) |
+| `nwiShelfCommandOn` | whether that command is a command at all (default on, with a tick on the console). Off, the message falls through and is read as a signup or a pick like any other — and the picks announcement stops offering it, since telling a room to send something nothing answers is worse than saying nothing. |
 | `nwiNickCommand` | what a player types to name themselves (default `!nick`) |
 | `nwiNickCommandOn` | whether that command is a command at all (default on, with a tick on the console). Off, the message falls through and is read as a signup or a pick like any other. |
 | `nwiSayNickSet` | the answer to `!nick <name>`. `<nickname>` is what was **stored**, not what was typed, so somebody who asked for something too long reads back what they actually got. |
 | `nwiSayNickCleared` | the answer to a bare `!nick`, which forgets the nickname — the same thing an empty box on the console does. |
+| `nwiSayNickTaken` | the answer to a nickname that is somebody's real name. A player may not take another player's KoL name or yours — a nickname is what you say out loud all evening, and one player answering to another's name is a prize read out to the wrong person. Their own name is theirs, and your own box on the console is not checked: you are the one reading the names out. |
+| `nwiSayConfirmedNick` | the answer to a signup from somebody who has no nickname yet, while `!nick` is on: `Confirmed, <name>. If you'd like me to call you by a nickname reply !nick YourNickName`. Somebody who already has one gets `nwiSayConfirmed` — there is nothing in it for them to decide. |
+| `nwiSayAdded`, `nwiSayAddedNick` | what a player you typed in is told before the picks open, with and without the nickname offer. `<channel>` is where the game is played, and its frequency when that is /talkie. |
+| `nwiSayAddedLate` | and what they are told once the picks are open, which is the shelf and a pick rather than where to listen. |
+| `nwiSayShelfOffer` | said straight after the pick instruction, when `!shelf` is on: `PM me !shelf for a kmail with the prize shelf contents.` |
+| `nwiCompleteGapSeconds` | how far apart the scripted finish says its lines (default `30`). Its own number rather than `nwiSendGapSeconds`, which is the floor under everything: the reason to pace the finish is that a room is reading it. |
+| `nwiSayLoser`, `nwiSayWinner`, `nwiSayThanks` | the three lines that finish says — `<item>: <names>` for a prize nobody got, `<item> <name>` for a winner, and the thank-you. |
 | `nwiSay…` | every line it says, in your words |
+
+## Letting it finish
+
+By the time the picks are closed you have a tally in front of you: the prizes
+nobody got, and the winners. Telling that story is yours and always will be —
+but once it is told, what is left is a sequence. Every collision read out,
+every winner read out, a prize sent behind each of them, a thank-you, and the
+game closed.
+
+**The tick marked "announced"** is on every row of both boxes from the tally
+onwards. It means *I have already said this one myself* — the story names
+people as it goes, and by the time the winners are read out some of them have
+been named twice. A ticked row is struck through and never announced again,
+by the winners button or by the finish, and **the prize still goes out**:
+being announced is a fact about the announcement, not about what anybody is
+owed.
+
+**Complete game** is in the tally and in sending prizes, and asks before it
+runs. After that the script has the game:
+
+1. every prize nobody got that you have not ticked — `<item>: <names>`
+2. every winner you have not ticked — `<item> <name>`, with that player's
+   prize sent once the line has gone out
+3. `Thank you all for playing!`, and the game closes
+
+One message every `nwiCompleteGapSeconds`, default thirty. The host's buttons
+for that stage are not drawn while it runs — you handed it over — and in their
+place is what it is doing, how many lines are left, and **Stop**, which leaves
+everything where it is: announced stays announced, sent stays sent, and you
+carry on by hand or press Complete game again.
+
+It stops itself if a line cannot be said — the daily cap — rather than marking
+a row as announced that nobody heard.
+
+**It needs the console open**, for the reason everything else said in a channel
+does: a script cannot post in one at all, so the page is what says these lines
+and the page is what holds the clock (see
+[A note on what it does to chat](#a-note-on-what-it-does-to-chat)). Close the
+console mid-finish and the run pauses; open it again and it picks up where it
+was. Two consoles open at once is safe — a step is refused unless it really is
+due, and both are reading the same timestamp.
+
+**Try it in a dry run first.** `nwiDryRun` prints every line instead of saying
+it, and the prizes go the same way, so a whole finish can be watched end to end
+without a word in public.
 
 ## Checking without a game
 
