@@ -1156,7 +1156,12 @@ nwi_move nwiCompleteStep() {
 		return out;
 	}
 
-	nwiSetAnnounced(step.key, true);
+	// ONLY A ROW HAS A KEY. The thank-you is not a row and nwiNextStep() gives
+	// it none, so without this the record grew an "announced:" line with an
+	// empty key -- harmless, and exactly the kind of thing that is harmless
+	// until something iterates the map expecting every key to name a winner or
+	// a prize. What marks the thank-you as said is `thanked`, below.
+	if (step.key != "") nwiSetAnnounced(step.key, true);
 	if (step.kind == "thanks") {
 		nwiWrite("thanked", "true");
 		// THE GAME CLOSES WITH ITS LAST LINE rather than thirty seconds behind
