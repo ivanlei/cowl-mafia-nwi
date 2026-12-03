@@ -516,6 +516,22 @@ nwi_move nwiPicksOpen() {
 	nwiMoveSaid(out, nwiRosterLine());
 	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
 		nwiFill(nwiSayPicks(), "shelf", nwiShelfName())));
+	// AND THE WHOLE LIST IS ONE MESSAGE AWAY, said straight behind the
+	// instruction.
+	//
+	// LAST, deliberately. The instruction is the thing forty people have to act
+	// on, and the roster above it already splits across several messages -- a
+	// line about how to get the list is help with the instruction and must not
+	// come before it.
+	//
+	// ONLY WHEN THE COMMAND IS ON. Telling a room to send something nothing
+	// answers is worse than saying nothing: with the tick clear the message
+	// falls through and is read as a pick, so everybody who took the offer
+	// would be told their pick could not be found. See nwiShelfCommandOn().
+	if (nwiShelfCommandOn()) {
+		nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
+			nwiFill(nwiSayShelfOffer(), "command", nwiShelfCommand())));
+	}
 	out.ok = true;
 	return out;
 }
@@ -680,6 +696,108 @@ nwi_move nwiRemovePlayer(string player) {
 	return out;
 }
 
+// --- A player the host puts in by hand ------------------------------------------
+//
+// THE OTHER DIRECTION OF HAVING NO KEYWORD. A PM enters whoever sent it, and
+// the in-game tick is the undo for that. This is the opposite case: somebody
+// who should be playing and is not on the roster, because they asked in the
+// channel rather than by PM, or because the host said they could.
+//
+// IT CHECKS THE NAME IS REAL, which nothing else in this file has to -- every
+// other name in a game arrived from KoL on a message, and this one was typed.
+// A misspelt name on the roster is a nudge sent to nobody and a prize that
+// cannot be mailed, found at the end of the evening while the winners are
+// being read out.
+nwi_move nwiAddPlayer(string typed) {
+	nwi_move out;
+	string stage = nwiPhase();
+	// THE SAME WINDOW THE IN-GAME TICK HAS, and for its reason: past the picks
+	// closing the prizes are worked out, and a name added then moves somebody
+	// else's result.
+	if (stage != "signups" && stage != "closed" && stage != "shelf" && stage != "picks") {
+		out.why = "the list is settled once the picks close";
+		return out;
+	}
+	string name = typed;
+	while (name.starts_with(" ")) name = name.substring(1);
+	while (name.ends_with(" ")) name = name.substring(0, name.length() - 1);
+	if (name == "") {
+		out.why = "no name typed";
+		return out;
+	}
+
+	// ALREADY IN THE GAME, in any state at all. A removed or kicked player goes
+	// back with the tick on their own row, which is the move that exists for it
+	// and which says what it does; adding them again would write a second
+	// player row over the host's decision and reset the words that entered them.
+	nwi_player [string] all = nwiPlayers();
+	string key = name.to_lower_case();
+	if (all contains key) {
+		out.why = all[key].name + " is already on the list"
+			+ (all[key].state == "in" ? ""
+				: " (" + all[key].state + ") -- use the tick on their row");
+		return out;
+	}
+
+	// DOES KoL KNOW THEM?
+	//
+	// AND THE TEST IS NOT THE OBVIOUS ONE. get_player_id() asks /whois for a
+	// name it has not seen, and ContactManager.getPlayerId(name, true) hands
+	// back THE NAME ITSELF when the lookup finds nothing -- not an empty
+	// string, not a nought. So the test is whether the answer is a player id,
+	// which a KoL name cannot be.
+	//
+	// (nwiKmail() tests `id == "" || id == "0"`, which is therefore not an
+	// existence check. It does not have to be one: every name reaching it came
+	// from KoL on a message that player sent.)
+	string id = get_player_id(name);
+	if (!id.is_integer() || id.to_int() < 1) {
+		out.why = "KoL has no player called \"" + name + "\"";
+		return out;
+	}
+	// KoL'S OWN SPELLING FOR THE ROSTER ROW, since every other row has it --
+	// those names came off a message. A host typing "spile" should not leave
+	// one lower-case name among forty that the host then reads out.
+	string real = get_player_name(id.to_int());
+	if (real != "" && real != id) name = real;
+
+	// PAST THE CAP IS ALLOWED. A cap turns a PM away because the host cannot
+	// answer forty at once; a name the host typed IS the host answering. The
+	// note says the new count, so what they did is in front of them.
+	if (!nwiJoin(name, "added by the host")) {
+		out.why = name + " could not be added";
+		return out;
+	}
+
+	// AND THEY ARE TOLD, which is the one thing this does that the in-game tick
+	// does not. Taking a name off says nothing because the player never knew
+	// they were on; putting one on is the opposite -- somebody who sent nothing
+	// has no way of knowing a game has them in it.
+	//
+	// TWO LINES FOR TWO MOMENTS. Before the picks open there is nothing for
+	// them to do yet and what helps is knowing where the game is; with the
+	// picks already open what helps is the shelf and a pick at once, because
+	// everybody else has been choosing for a while. Neither is
+	// nwiSayConfirmedLate(), which says "you have got a spot somebody left
+	// open" -- true of a late joiner and not of this.
+	string line = "";
+	if (stage == "picks") {
+		line = nwiFill(nwiSayAddedLate(), "shelf", nwiShelfName());
+	} else {
+		line = nwiFill(nwiNickOffer(name) ? nwiSayAddedNick() : nwiSayAdded(),
+			"channel", nwiChannelSaid());
+		line = nwiFill(line, "command", nwiNickCommand());
+	}
+	nwiMoveSaid(out, nwiSayTo(name, line));
+
+	out.ok = true;
+	int many = nwiPlayerCount();
+	out.note = name + " is in -- " + many + " " + nwiPlural(many, "player", "players")
+		+ (nwiPlayerCap() > 0 && many > nwiPlayerCap()
+			? ", past the cap of " + nwiPlayerCap() : "");
+	return out;
+}
+
 // --- The tally ---------------------------------------------------------------------
 
 nwi_move nwiTallyUp() {
@@ -714,16 +832,32 @@ nwi_move nwiWinners() {
 		out.why = "nobody won anything";
 		return out;
 	}
+	// WHOEVER THE HOST HAS NOT ALREADY NAMED. The story names people as it goes,
+	// so by the time this is pressed some of these winners have been read out in
+	// the host's own words -- the tick on their row says so, and not saying it
+	// twice is the whole of what that tick is for.
+	//
+	// THE PRIZES STILL GO TO ALL OF THEM. Having been announced is a fact about
+	// the announcement and not about what anybody is owed; the loop below is
+	// untouched and runs over the whole tally.
+	boolean [string] said = nwiAnnounced();
 	string list = "";
 	foreach i, who in got.winners {
+		if (said contains nwiAnnouncedKey("w", who)) continue;
 		item what = got.won[who.to_lower_case()].to_item();
 		if (list != "") list = list + ", ";
 		list = list + nwiShown(who) + " (" + nwiItemName(what) + ")";
 	}
-	// PARKED, NOT HANDED BACK: the sends below can take this response with
-	// them and the announcement with it. See nwiMoveParked().
-	nwiMoveParked(out, nwiSayIn(nwiHomeChannel(),
-		nwiFill(nwiSayWinners(), "names", list)));
+	// NOTHING LEFT TO READ OUT IS NOT A REFUSAL. Every winner ticked means the
+	// host has already said all of it, and what remains of this move is the
+	// prizes -- which is the half that was being forgotten when this button
+	// only read names out.
+	if (list != "") {
+		// PARKED, NOT HANDED BACK: the sends below can take this response with
+		// them and the announcement with it. See nwiMoveParked().
+		nwiMoveParked(out, nwiSayIn(nwiHomeChannel(),
+			nwiFill(nwiSayWinners(), "names", list)));
+	}
 	if (nwiPhase() == "tally") nwiAdvance("prizes");
 
 	// AND THE PRIZES GO WITH IT.
@@ -802,5 +936,245 @@ nwi_move nwiFinish() {
 	}
 	out.ok = true;
 	out.note = "game " + nwiGameId() + " closed";
+	return out;
+}
+
+// --- Marking a row as said ----------------------------------------------------------
+//
+// The tick on a winner's row and on a contested prize's row. Not a move on the
+// game -- nothing advances -- but a move in the sense the roster's in-game tick
+// is one: a single row, both ways, from the console.
+//
+// WHAT IT IS FOR. The host tells the story in their own words, and the story
+// names people: by the time the winners are read out, some of them have
+// already been named. This records that, so neither nwiWinners() nor the
+// scripted finish says it a second time -- and the prize goes out either way,
+// since being announced is a fact about the announcement and not about what
+// anybody is owed.
+//
+// THE KEY COMES FROM THE STATE, so this checks its prefix rather than its
+// content: the console is handed each row's key and hands that string straight
+// back. Everything is written under "announced:" whatever arrives, so a strange
+// key could never reach another row of the record -- the prefix test is about
+// refusing a move that would do nothing, which is the one kind of button this
+// repository will not draw.
+nwi_move nwiMarkAnnounced(string key, boolean said) {
+	nwi_move out;
+	string stage = nwiPhase();
+	// FROM THE TALLY ONWARDS. Before the picks close the tally is still moving,
+	// so a row ticked then might not be a row at the end; the console does not
+	// draw the column before this stage for the same reason.
+	if (stage != "tally" && stage != "prizes") {
+		out.why = "rows are announced once the picks are closed";
+		return out;
+	}
+	if (!key.starts_with("w:") && !key.starts_with("c:")) {
+		out.why = "not a row that can be announced";
+		return out;
+	}
+	nwiSetAnnounced(key, said);
+
+	// NAMED THE WAY THE ROW IS. The key is lower-cased and an item is an id, so
+	// a note built out of it would say "spile" and "10215" at a host who is
+	// looking at "Spile" and "plover's egg".
+	string what = key.substring(2);
+	if (key.starts_with("c:")) {
+		if (what.is_integer()) what = nwiItemName(what.to_int().to_item());
+	} else {
+		nwi_player [string] all = nwiPlayers();
+		if (all contains what) what = nwiShown(all[what].name);
+	}
+	out.ok = true;
+	out.note = what + (said ? " is announced" : " is back on the list to announce");
+	return out;
+}
+
+// --- Letting the script finish the game ---------------------------------------------
+//
+// EVERY OTHER MOVE IN THIS FILE IS A HOST PRESS, and the note at the top of the
+// file says why: the host is the one who knows whether the case is stocked,
+// whether the stragglers have had long enough, and whether the story is ready.
+// The end of the game is the one stretch where none of that is true. Once the
+// story has been told what is left is a sequence -- every prize nobody got,
+// then every winner with their prize behind them, then a thank-you, then the
+// game closes -- and there is nothing in it to decide.
+//
+// IT IS STILL NOT A LOOP, and could not be. A script cannot post in a channel
+// at all (nwi_chat.ash has the measurement), and the page that can has to say
+// one line at a time with a gap people can read in. So the run is a STEP the
+// page asks for when one is due, and this file decides what each step is.
+//
+// THE TICKS ARE OBEYED. A row the host announced themselves is skipped, which
+// is the whole point of the tick, and skipping it costs nobody their prize.
+
+nwi_move nwiComplete() {
+	nwi_move out;
+	string stage = nwiPhase();
+	if (stage != "tally" && stage != "prizes") {
+		out.why = "the script can finish the game once the picks are closed";
+		return out;
+	}
+	if (nwiCompleting(nwiRead())) {
+		out.why = "the script is already finishing this game";
+		return out;
+	}
+	// STRAIGHT TO `prizes`, because the first thing a step does after an
+	// announcement is send a prize, and `prizes` is the stage that means. From
+	// `prizes` there is nothing to advance: the host read the winners out
+	// themselves and this is being pressed to do the rest.
+	if (stage == "tally" && !nwiAdvance("prizes")) {
+		out.why = "cannot start from " + stage;
+		return out;
+	}
+	nwiWrite("complete", NWI_COMPLETE_RUNNING);
+	// DUE AT ONCE rather than in thirty seconds. The host pressed the button,
+	// so the first line goes out on the console's next poll; the gap belongs
+	// between the lines and not in front of them.
+	nwiWrite("completeat", "0");
+	out.ok = true;
+	out.note = "the script has the rest of the game -- "
+		+ nwiCompleteLeft(nwiRead()) + " line(s) to say";
+	return out;
+}
+
+// STOPPING IT. Not in the asking, and it is one move: everything about the way
+// this repository talks is built on an automated sender being stoppable, and
+// the alternative was Abandon, which takes the game to idle with the prizes
+// half sent.
+//
+// It leaves everything where it is -- announced stays announced, sent stays
+// sent -- so the host carries on by hand from the stage's own buttons, or
+// presses Complete game again.
+nwi_move nwiCompleteStop() {
+	nwi_move out;
+	if (!nwiCompleting(nwiRead())) {
+		out.why = "the script is not finishing this game";
+		return out;
+	}
+	nwiWrite("complete", NWI_COMPLETE_STOPPED);
+	out.ok = true;
+	out.note = "stopped -- the rest is yours";
+	return out;
+}
+
+nwi_move nwiCompleteStep() {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	if (!nwiCompleting(rows)) {
+		out.why = "the script is not finishing this game";
+		return out;
+	}
+	// The run only exists inside `prizes`: nwiComplete() advances into it and
+	// the last step advances out. Anything else is a console that was sitting
+	// open while the game moved -- Abandon, or a host finishing by hand.
+	if (nwiPhase() != "prizes") {
+		out.why = "the game has moved on";
+		return out;
+	}
+	// DUE, CHECKED HERE AS WELL AS ON THE PAGE. The page holds the clock
+	// because the page is the only thing that can speak -- but two consoles
+	// open on one game would each ask the moment it came due, and the second
+	// would say the next line straight after the first. The record's own
+	// timestamp is what both of them are reading, so the second ask is simply
+	// not due yet. Nought means the run has just started and the first line
+	// goes now.
+	int now = now_to_int() / 1000;
+	int due = nwiCompleteAt(rows) + nwiCompleteGapSeconds();
+	if (nwiCompleteAt(rows) > 0 && now < due) {
+		out.why = "not due for another " + (due - now) + "s";
+		return out;
+	}
+
+	// THE PRIZE THE LAST ANNOUNCEMENT PROMISED, before anything else.
+	//
+	// This is what makes "the prize goes out after the announce" true with
+	// nothing written down to remember it by: a winner is announced in one step
+	// and paid in the next, and there only IS a next step because the page said
+	// their line and came back to ask for one. Derived rather than recorded --
+	// announced, and no `sent:` row -- so a step that half-finished is picked
+	// up by the one after it instead of leaving a note nobody reads.
+	nwi_tally got = nwiTally(rows);
+	boolean [string] said = nwiAnnounced(rows);
+	int paid = 0;
+	string stuck = "";
+	foreach i, who in got.winners {
+		if (!(said contains nwiAnnouncedKey("w", who))) continue;
+		if (nwiPrizeSent(who)) continue;
+		nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()].to_item());
+		if (sent.ok) {
+			paid = paid + 1;
+			continue;
+		}
+		// ONE FAILURE DOES NOT STOP THE RUN, which is nwiWinners()'s rule and
+		// is right for the same reason: a prize somebody took out of the case
+		// by hand must not cost everybody else theirs. The row keeps its own
+		// Send button.
+		if (stuck != "") stuck = stuck + "; ";
+		stuck = stuck + nwiShown(who) + " -- " + sent.why;
+	}
+	if (stuck != "") out.why = stuck;
+
+	// AND THE NEXT THING TO SAY. Chosen off the rows read at the top of this
+	// function, which the sends above did not touch -- they write `sent:` rows
+	// and nwiNextStep() reads `announced:` ones.
+	nwi_step step = nwiNextStep(rows);
+	string graf = "";
+	if (step.kind == "loser") {
+		graf = nwiFill(nwiFill(nwiSayLoser(),
+			"item", nwiItemName(step.what.to_int().to_item())),
+			"names", nwiShownJoined(got.pickedBy[step.what]));
+	} else if (step.kind == "winner") {
+		graf = nwiFill(nwiFill(nwiSayWinner(),
+			"item", nwiItemName(got.won[step.what.to_lower_case()].to_item())),
+			"name", nwiShown(step.what));
+	} else if (step.kind == "thanks") {
+		graf = nwiSayThanks();
+	}
+
+	// NOTHING LEFT. Everything has been announced and the thank-you has been
+	// said, so the prizes above were the last of the work and the game closes.
+	// Reached only by a run whose thank-you step could not close it -- see
+	// below -- which is a game somebody finished by hand in between.
+	if (graf == "") {
+		nwiWrite("complete", NWI_COMPLETE_DONE);
+		nwiAdvance("done");
+		out.ok = true;
+		out.note = "finished" + (paid > 0 ? ", " + paid + " prize(s) sent" : "");
+		return out;
+	}
+
+	nwi_said line = nwiSayIn(nwiHomeChannel(), graf);
+	// IT STOPS RATHER THAN SKIPPING. Nothing to say and a reason why means the
+	// daily cap: marking the row announced would be recording that a room heard
+	// something it did not, and coming back at it every thirty seconds would
+	// spend the evening on a line KoL is refusing. A dry run fills the text and
+	// prints it, so a rehearsal is not this case.
+	if (count(line.text) == 0) {
+		nwiWrite("complete", NWI_COMPLETE_STOPPED);
+		out.why = (line.why == "" ? "nothing could be said" : line.why)
+			+ " -- the run has stopped";
+		return out;
+	}
+
+	nwiSetAnnounced(step.key, true);
+	if (step.kind == "thanks") {
+		nwiWrite("thanked", "true");
+		// THE GAME CLOSES WITH ITS LAST LINE rather than thirty seconds behind
+		// it. Nothing about finishing waits on the thank-you being SAID -- the
+		// page has the graf either way -- and a step whose only work was `done`
+		// would be half a minute of a console sitting there doing nothing.
+		nwiWrite("complete", NWI_COMPLETE_DONE);
+		nwiAdvance("done");
+	}
+	nwiWrite("completeat", now.to_string());
+	// PARKED, NOT HANDED BACK, for the reason nwiWinners() parks its line: a
+	// send can take the response with it. See nwiMoveParked().
+	nwiMoveParked(out, line);
+	out.ok = true;
+	int left = nwiCompleteLeft(nwiRead());
+	out.note = (paid > 0 ? paid + " prize(s) sent, " : "")
+		+ (step.kind == "thanks"
+			? "thanked everybody -- game " + nwiGameId() + " closed"
+			: left + " line(s) still to say");
 	return out;
 }

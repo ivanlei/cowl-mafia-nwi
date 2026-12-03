@@ -49,6 +49,10 @@ void nwiStateJson(buffer out) {
 	nwi_tally got = nwiTally(rows);
 	nwi_prize [item] shelf = nwiShelf(rows);
 	nwi_pick [string] picks = nwiPicks(rows);
+	// Which rows the host has already read out themselves, from the same read
+	// as everything else for the reason above: the tick and the row it is on
+	// have to come from one moment.
+	boolean [string] told = nwiAnnounced(rows);
 
 	out.append("\"phase\":" + nwiQuote(stage));
 	out.append(",\"game\":" + nwiQuote(nwiGameId()));
@@ -59,6 +63,8 @@ void nwiStateJson(buffer out) {
 	out.append(",\"autoClose\":" + (nwiAutoClose() ? "true" : "false"));
 	out.append(",\"nickCommandOn\":" + (nwiNickCommandOn() ? "true" : "false"));
 	out.append(",\"nickCommand\":" + nwiQuote(nwiNickCommand()));
+	out.append(",\"shelfCommandOn\":" + (nwiShelfCommandOn() ? "true" : "false"));
+	out.append(",\"shelfCommand\":" + nwiQuote(nwiShelfCommand()));
 	out.append(",\"announceEvery\":" + nwiAnnounceEvery());
 	// A FIELD A CHANNEL rather than a list, so the page can draw a tick for
 	// each one against a name it already knows, and an unticked channel is
@@ -87,6 +93,19 @@ void nwiStateJson(buffer out) {
 	out.append(",\"now\":" + (now_to_int() / 1000));
 	out.append(",\"warningDue\":" + nwiWarningDue(rows));
 	out.append(",\"shelfRead\":" + nwiShelfReadAt(rows));
+	// THE SCRIPTED FINISH, for the page's clock and its status line.
+	//
+	// `completeDue` IS A MOMENT AND NOT A COUNTDOWN, which is the same shape
+	// `closeAt` above has and for the same reason: a number of seconds computed
+	// here is already wrong by the time the page draws it, and a console in a
+	// backgrounded tab polls about once a minute. Nought means the run has just
+	// started and the first line goes at once.
+	out.append(",\"completing\":" + (nwiCompleting(rows) ? "true" : "false"));
+	out.append(",\"completeState\":" + nwiQuote(nwiCompleteState(rows)));
+	out.append(",\"completeDue\":" + (nwiCompleteAt(rows) == 0
+		? 0 : nwiCompleteAt(rows) + nwiCompleteGapSeconds()));
+	out.append(",\"completeLeft\":" + nwiCompleteLeft(rows));
+	out.append(",\"completeGap\":" + nwiCompleteGapSeconds());
 	out.append(",\"sentToday\":" + nwiSentToday());
 	// The page paces its own sending now, so it needs the gap.
 	out.append(",\"sendGap\":" + nwiSendGapSeconds());
@@ -198,7 +217,13 @@ void nwiStateJson(buffer out) {
 		// player needs; `shown` is what the host calls them, which is what the
 		// page prints and what the copy button puts on the clipboard.
 		out.append(",\"who\":" + nwiQuote(got.pickedBy[id]));
-		out.append(",\"shown\":" + nwiQuote(nwiShownJoined(got.pickedBy[id])) + "}");
+		out.append(",\"shown\":" + nwiQuote(nwiShownJoined(got.pickedBy[id])));
+		// ITS OWN KEY, AND THE PAGE HANDS THIS BACK UNTOUCHED. A key built at
+		// both ends is two spellings of one thing, and this one decides whether
+		// somebody gets announced. See nwiAnnouncedKey() in nwi_game.ash.
+		string cKey = nwiAnnouncedKey("c", id);
+		out.append(",\"key\":" + nwiQuote(cKey));
+		out.append(",\"announced\":" + (told contains cKey ? "true" : "false") + "}");
 	}
 	out.append("]");
 
@@ -214,7 +239,16 @@ void nwiStateJson(buffer out) {
 		out.append("{\"name\":" + nwiQuote(who));
 		out.append(",\"shown\":" + nwiQuote(nwiShown(who)));
 		out.append(",\"item\":" + nwiQuote(nwiItemName(what)));
-		out.append(",\"sent\":" + nwiQuote(nwiPrizeStateIn(rows, who)) + "}");
+		out.append(",\"sent\":" + nwiQuote(nwiPrizeStateIn(rows, who)));
+		// `wKey` and `cKey` rather than `key` twice. Whether ASH scopes a
+		// declaration to a foreach body is not something this file has
+		// measured, and it is not worth finding out here: the note on
+		// `firstChannel` at the top records that a second declaration of a name
+		// in this function is an error rather than a shadow, so the two loops
+		// are named apart and the question does not arise.
+		string wKey = nwiAnnouncedKey("w", who);
+		out.append(",\"key\":" + nwiQuote(wKey));
+		out.append(",\"announced\":" + (told contains wKey ? "true" : "false") + "}");
 	}
 	out.append("]");
 
@@ -343,10 +377,28 @@ void main() {
 		moved = true;
 		break;
 	case "kick": move = nwiKickIdle(); moved = true; break;
+	// A NAME THE HOST TYPED, which is the only name in a game that did not
+	// arrive from KoL on a message -- so nwiAddPlayer() is the one move that
+	// has to ask KoL whether the player exists.
+	case "add": move = nwiAddPlayer(form_field("arg")); moved = true; break;
+	// The tick on a winner's row and on a contested prize's row: `arg` is the
+	// key that row was handed in the state, `value` what the box now reads.
+	case "announced":
+		move = nwiMarkAnnounced(form_field("arg"), form_field("value") == "true");
+		moved = true;
+		break;
 	case "tally": move = nwiTallyUp(); moved = true; break;
 	case "winners": move = nwiWinners(); moved = true; break;
 	case "send": move = nwiSendOne(form_field("arg")); moved = true; break;
 	case "finish": move = nwiFinish(); moved = true; break;
+	// THE SCRIPTED FINISH. `complete` hands the rest of the game over,
+	// `completestep` is the page asking for the next line now one is due, and
+	// `completestop` takes it back. The step is refused unless it really is due
+	// -- see nwiCompleteStep() -- so two consoles open on one game cannot say
+	// two lines at once.
+	case "complete": move = nwiComplete(); moved = true; break;
+	case "completestep": move = nwiCompleteStep(); moved = true; break;
+	case "completestop": move = nwiCompleteStop(); moved = true; break;
 	// What the console says it managed to say, so the day's tally counts what
 	// happened rather than what was attempted. See nwiCounted().
 	case "sent":
@@ -384,7 +436,8 @@ void main() {
 			|| name == "nwiPlayIn" || name == "nwiAutoClose"
 			|| name == "nwiAnnounceEvery" || name == "nwiSignupMinutes"
 			|| name == "nwiNudgeAfterMinutes" || name == "nwiTypoMax"
-			|| name == "nwiNearCount" || name == "nwiNickCommandOn") {
+			|| name == "nwiNearCount" || name == "nwiNickCommandOn"
+			|| name == "nwiShelfCommandOn") {
 			set_property(name, value);
 			move.ok = true;
 			move.note = name + " = " + value;

@@ -712,6 +712,26 @@ record nwi_step {
 	string key;
 };
 
+// HOW MANY LINES THE FINISH STILL OWES, counting the thank-you as one.
+//
+// For the console's status line while the run is going, and for a step's own
+// note. A host watching the script talk on their behalf wants to know how long
+// it has left, and this number is the only honest answer -- it is counted off
+// the same two things nwiNextStep() reads, so it cannot disagree with what
+// actually happens next.
+int nwiCompleteLeft(string [string] rows) {
+	nwi_tally got = nwiTally(rows);
+	boolean [string] said = nwiAnnounced(rows);
+	int left = nwiThanked(rows) ? 0 : 1;
+	foreach i, id in got.contested {
+		if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
+	}
+	foreach i, who in got.winners {
+		if (!(said contains nwiAnnouncedKey("w", who))) left = left + 1;
+	}
+	return left;
+}
+
 nwi_step nwiNextStep(string [string] rows) {
 	nwi_step out;
 	nwi_tally got = nwiTally(rows);
