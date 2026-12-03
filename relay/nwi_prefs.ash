@@ -121,6 +121,20 @@ string nwiTalkieFrequency() {
 	return nwiPref("nwiTalkieFrequency", "42");
 }
 
+// WHERE THE GAME IS, as a player reads it: "/talkie 42", or "/clan".
+//
+// The channel's name on its own is not enough for /talkie, which is a radio --
+// somebody told to listen in /talkie and not told which frequency hears
+// nothing. The other two have no frequency to name, so naming one there would
+// be noise.
+//
+// For a message to ONE PLAYER, which is the only thing that needs it: a line
+// said IN a channel does not have to say where it is. See nwiSayAdded().
+string nwiChannelSaid() {
+	string channel = nwiPlayIn();
+	return "/" + channel + (channel == "talkie" ? " " + nwiTalkieFrequency() : "");
+}
+
 // How often to say the game is open, in minutes, while signups run.
 //
 // AN INTERVAL RATHER THAN A LADDER. This was the literal string
@@ -424,6 +438,23 @@ int nwiDailySendCap() {
 	return nwiPrefInt("nwiDailySendCap", 0);
 }
 
+// HOW FAR APART THE SCRIPTED FINISH SAYS ITS LINES, in seconds.
+//
+// Its own number rather than nwiSendGapSeconds(), which is the floor under
+// everything and is two. The reason to pace the finish is not that KoL might
+// mind -- it is that a room is reading it, one prize at a time, and thirty
+// seconds is the host's own pace through that.
+//
+// NOT CAPPED BY NWI_GAP_MAX, because nothing waits on it. That ceiling exists
+// because nwiPace() parks a thread for its gap; this one is a moment the page
+// compares the clock against, so a large value costs a long finish and
+// nothing else. Floored at one second: a gap of nought would have the page
+// taking a step on every three-second poll, which is not a pace at all.
+int nwiCompleteGapSeconds() {
+	int set = nwiPrefInt("nwiCompleteGapSeconds", 30);
+	return set < 1 ? 1 : set;
+}
+
 // --- What it says ----------------------------------------------------------
 //
 // <freq> is replaced with nwiTalkieFrequency(), <when> with the warning
@@ -491,6 +522,18 @@ string nwiSayPicks() {
 		"If I called your name please make your way to my Display Case and find the shelf marked <shelf>. PM me the name of an item on that shelf, and if nobody else wants it you'll get to keep it!");
 }
 
+// AND THAT THE WHOLE LIST CAN BE MAILED TO THEM, said straight after the
+// instruction above. <command> is whatever nwiShelfCommand() is set to.
+//
+// Its own line rather than a sentence on the end of that one, because it is
+// only said when the command is switched on -- a line telling forty people to
+// send something nothing answers is worse than no line at all. See
+// nwiShelfCommandOn() and nwiPicksOpen().
+string nwiSayShelfOffer() {
+	return nwiPref("nwiSayShelfOffer",
+		"PM me <command> for a kmail with the prize shelf contents.");
+}
+
 string nwiSayNudge() {
 	return nwiPref("nwiSayNudge", "<names>, we need your selections.");
 }
@@ -533,10 +576,62 @@ string nwiSayWinners() {
 	return nwiPref("nwiSayWinners", "WANTED POSTERS (winners): <names>");
 }
 
+// --- The scripted finish --------------------------------------------------------
+//
+// THE LINES THE RUN SAYS, one every nwiCompleteGapSeconds(): every prize
+// nobody got, then every winner, then the thank-you. Preferences like every
+// other line here -- the finish is still read in the host's voice, it is only
+// the pressing the script takes over.
+
+// A prize nobody gets, and everybody who went for it. <item> is the prize,
+// <names> the nicknames as the host says them.
+//
+// THE COLLISIONS ARE SAID OUT LOUD AT ALL, which nothing did before: they were
+// shown to the host as the raw material for the story and never announced by
+// the script. The story is still the host's; this is what goes out when they
+// have chosen to let the script read the rest.
+string nwiSayLoser() {
+	return nwiPref("nwiSayLoser", "<item>: <names>");
+}
+
+// One winner and what they won. <item> and <name>, both singular, because the
+// prize goes out behind this line -- a line naming two people could not have
+// one kmail behind it.
+//
+// SEPARATE FROM nwiSayWinners(), which is the whole tally in one line and is
+// the host's own way of reading them out. This is the run's way: one a
+// message, each one followed by that player's prize.
+string nwiSayWinner() {
+	return nwiPref("nwiSayWinner", "<item> <name>");
+}
+
+// The last thing said, and the only line in the game that is addressed to
+// everybody rather than about somebody.
+string nwiSayThanks() {
+	return nwiPref("nwiSayThanks", "Thank you all for playing!");
+}
+
 // --- What it says in a PM --------------------------------------------------
 
 string nwiSayConfirmed() {
 	return nwiPref("nwiSayConfirmed", "Confirmed");
+}
+
+// AND THE SAME THING WITH AN OFFER ON IT, for somebody who has no nickname yet.
+//
+// "Confirmed" is the whole of the plain line, which is right for a player who
+// already has one and nothing to decide. For everybody else the signup is the
+// one moment they are certain to read something from the host, so it is where
+// the offer belongs -- and it names them, because the line is a sentence now
+// rather than a word.
+//
+// <name> is the name they PM'd from; <command> is whatever nwiNickCommand() is
+// set to. Used only while that command is on -- see nwiConfirmLine() in
+// nwi_bot.ash, which is where the choice between the two lines is made.
+string nwiSayConfirmedNick() {
+	return nwiPref("nwiSayConfirmedNick",
+		"Confirmed, <name>. If you'd like me to call you by a nickname reply"
+		+ " <command> YourNickName");
 }
 
 // AND THE SAME THING TO SOMEBODY WHO JOINED LATE, who needs more than
@@ -553,6 +648,45 @@ string nwiSayConfirmed() {
 string nwiSayConfirmedLate() {
 	return nwiPref("nwiSayConfirmedLate",
 		"You're in -- you've got a spot somebody left open, so please be quick! Make your way to my Display Case, find the shelf marked <shelf>, and PM me the name of an item on that shelf right away.");
+}
+
+// --- A player the host put in by hand ---------------------------------------------
+//
+// They sent nothing, so there is nothing to answer -- and they have to be told
+// anyway, because somebody who did not PM in has no way of knowing a game has
+// them in it. That is the one thing this differs from a REMOVAL on: taking a
+// name off says nothing, since the player never knew they were on. Putting one
+// on is the opposite.
+//
+// TWO LINES, because the two moments need different things. Before the picks
+// open there is nothing for them to do yet and what helps is knowing where the
+// game is; once the picks are open what helps is the shelf and a pick at once,
+// since everybody else has been choosing for a while and the tally is waiting.
+//
+// <channel> is nwiChannelSaid(), the play-in channel and its frequency.
+string nwiSayAdded() {
+	return nwiPref("nwiSayAdded", "You're a confirmed NWI player in <channel>.");
+}
+
+// The same with the nickname offer on it, on the same rule the signup
+// confirmation uses: no nickname yet, and the command is on. See
+// nwiSayConfirmedNick().
+string nwiSayAddedNick() {
+	return nwiPref("nwiSayAddedNick",
+		"You're a confirmed NWI player in <channel>. If you'd like me to call"
+		+ " you by a nickname reply <command> YourNickName");
+}
+
+// PUT IN WITH THE PICKS ALREADY OPEN, in the host's own words for it.
+//
+// NOT nwiSayConfirmedLate(), which says "you've got a spot somebody left open"
+// -- true of a late joiner taking a kicked player's place, and not true of
+// somebody the host typed in. No nickname offer either: what this player needs
+// is the shelf and a pick.
+string nwiSayAddedLate() {
+	return nwiPref("nwiSayAddedLate",
+		"You're in - make your way to my Display Case, find the shelf marked"
+		+ " <shelf>, and PM me the name of an item right away");
 }
 
 // <item> is how the script read the pick. Said back every time, so a wrong
@@ -593,6 +727,19 @@ string nwiShelfCommand() {
 	return nwiPref("nwiShelfCommand", "!shelf");
 }
 
+// WHETHER IT IS A COMMAND AT ALL, as a tick on the console -- the same shape
+// nwiNickCommandOn() has, and off means the same thing: not a command that
+// refuses, but a message that falls through and is read as a signup or a pick
+// like any other.
+//
+// On by default, because it is what players asked for and because a host who
+// would rather not have their Display Case mailed out can see the tick. It
+// also decides whether the picks announcement offers it at all -- see
+// nwiSayShelfOffer().
+boolean nwiShelfCommandOn() {
+	return nwiPref("nwiShelfCommandOn", "true").to_boolean();
+}
+
 // --- Calling yourself something ------------------------------------------------
 
 // What a player types to name themselves: "!nick Birdy". Read before a signup
@@ -630,6 +777,22 @@ string nwiSayNickSet() {
 string nwiSayNickCleared() {
 	return nwiPref("nwiSayNickCleared",
 		"Righto -- I'll call you by your own name from now on.");
+}
+
+// SOMEBODY ELSE'S NAME IS NOT A NICKNAME. <nickname> is what they asked for.
+//
+// REFUSED RATHER THAN CUT, which is the opposite of what nwiCleanNick() does to
+// one that is too long -- there, a shorter version is still the thing they
+// asked for, and here there is no version of it that would be right. A
+// nickname is said out loud in the channel all evening, and one player
+// answering to another player's name is a prize read out to the wrong person.
+//
+// Their own name is theirs, and the host's box is not checked at all: see
+// nwiNickTaken() in nwi_bot.ash.
+string nwiSayNickTaken() {
+	return nwiPref("nwiSayNickTaken",
+		"Sorry, <nickname> is already somebody's name in this game -- pick"
+		+ " another and I'll use that one.");
 }
 
 // <shelf> is the shelf's name, as everywhere else; <items> is the list, with a

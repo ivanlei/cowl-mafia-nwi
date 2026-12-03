@@ -605,6 +605,168 @@ nwi_tally nwiTally() {
 	return nwiTally(nwiRead());
 }
 
+// --- What has already been said out loud ---------------------------------------
+//
+// A ROW THE HOST ANNOUNCED THEMSELVES. The story names the people who went for
+// the same prize, so by the time anything scripted reads the winners out some
+// of them have already been named -- and saying it a second time is what this
+// records against. It is a tick on the console beside each of those rows.
+//
+// TWO NAMESPACES IN ONE MAP, "w:<player lower>" for a winner and "c:<item id>"
+// for a contested prize. One map because they are one question asked of two
+// boxes; two prefixes because a player's name and an item's id are not from
+// the same alphabet and nothing should depend on their not colliding.
+//
+// THE PAGE NEVER BUILDS A KEY. Each winner and each contested row carries its
+// own key in the state the console is sent, and the console hands that string
+// straight back -- so the two sides cannot spell a key differently, which is
+// the whole class of bug a key built at both ends has.
+//
+// IN THE RECORD RATHER THAN ON THE PAGE, for two reasons either of which would
+// be enough: the console repaints every three seconds out of the server's
+// answer, so anything it held itself would be wiped; and the scripted finish
+// reads these to decide what it still has to say.
+string nwiAnnouncedKey(string kind, string what) {
+	return kind + ":" + what.to_lower_case();
+}
+
+boolean [string] nwiAnnounced(string [string] rows) {
+	boolean [string] out;
+	foreach key, value in rows {
+		if (!key.starts_with("announced:")) continue;
+		// AN EMPTY VALUE IS AN UNTICK. file_to_map lets the last line for a
+		// key win, so clearing one is a write and not a deletion -- the same
+		// shape a withdrawn pick has in nwiPicks(), and the only shape an
+		// append-only record can have.
+		if (value == "") continue;
+		out[key.substring(10)] = true;
+	}
+	return out;
+}
+
+boolean [string] nwiAnnounced() {
+	return nwiAnnounced(nwiRead());
+}
+
+void nwiSetAnnounced(string key, boolean said) {
+	nwiWrite("announced:" + key, said ? "true" : "");
+}
+
+// --- The scripted finish's own state --------------------------------------------
+//
+// THREE ROWS, AND WHAT IS LEFT TO DO IS NOT ONE OF THEM. The announcements
+// still owed are the rows nwiAnnounced() does not hold; the prizes still owed
+// are the winners who are announced and have no `sent:` row. A count of steps
+// taken would be a fourth thing to keep in step with those two, and it is the
+// one that would go wrong -- a step that half-finished would leave the count
+// right and the work undone.
+//
+//   complete    running | stopped | done
+//   completeat  when the last step was taken, epoch seconds
+//   thanked     set once the last line has been said
+//
+// `completeat` IS WHAT MAKES THE PACE REAL ON BOTH SIDES. The page holds the
+// clock, because the page is the only thing that can speak; the server checks
+// the same gap before it takes a step, so two consoles open on one game cannot
+// take two -- the same guard nwiWarned() gives the warning ladder.
+string NWI_COMPLETE_RUNNING = "running";
+string NWI_COMPLETE_STOPPED = "stopped";
+string NWI_COMPLETE_DONE = "done";
+
+string nwiCompleteState(string [string] rows) {
+	return rows contains "complete" ? rows["complete"] : "";
+}
+
+string nwiCompleteState() {
+	return nwiCompleteState(nwiRead());
+}
+
+boolean nwiCompleting(string [string] rows) {
+	return nwiCompleteState(rows) == NWI_COMPLETE_RUNNING;
+}
+
+int nwiCompleteAt(string [string] rows) {
+	if (!(rows contains "completeat")) return 0;
+	return rows["completeat"].is_integer() ? rows["completeat"].to_int() : 0;
+}
+
+boolean nwiThanked(string [string] rows) {
+	return (rows contains "thanked") && rows["thanked"] != "";
+}
+
+// --- What the finish says next ----------------------------------------------------
+//
+// PURE OVER THE RECORD, which is why it is here and not in nwi_run.ash beside
+// the move that drives it. The ORDER is the decision worth pinning -- every
+// collision, then every winner, then the thank-you, then nothing -- and a test
+// can state it against a hand-built map with no logged-in session. Building the
+// line needs preferences; choosing the row does not.
+//
+// `kind` is "loser", "winner", "thanks", or "" for nothing left to say.
+// `what` is the item id for a loser and the player's name as KoL spells it for
+// a winner. `key` is what nwiSetAnnounced() takes, so the caller does not build
+// one either.
+record nwi_step {
+	string kind;
+	string what;
+	string key;
+};
+
+// HOW MANY LINES THE FINISH STILL OWES, counting the thank-you as one.
+//
+// For the console's status line while the run is going, and for a step's own
+// note. A host watching the script talk on their behalf wants to know how long
+// it has left, and this number is the only honest answer -- it is counted off
+// the same two things nwiNextStep() reads, so it cannot disagree with what
+// actually happens next.
+int nwiCompleteLeft(string [string] rows) {
+	nwi_tally got = nwiTally(rows);
+	boolean [string] said = nwiAnnounced(rows);
+	int left = nwiThanked(rows) ? 0 : 1;
+	foreach i, id in got.contested {
+		if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
+	}
+	foreach i, who in got.winners {
+		if (!(said contains nwiAnnouncedKey("w", who))) left = left + 1;
+	}
+	return left;
+}
+
+nwi_step nwiNextStep(string [string] rows) {
+	nwi_step out;
+	nwi_tally got = nwiTally(rows);
+	boolean [string] said = nwiAnnounced(rows);
+	// DECLARED ONCE rather than inside each loop. ASH scoping inside a foreach
+	// body is not a thing to find out the hard way, and a second declaration
+	// of a name is an error rather than a shadow -- see nwiCanAdvance()'s note
+	// about `from`.
+	string key = "";
+
+	// THE COLLISIONS FIRST, and all of them, which is the host's own order:
+	// what nobody got is the story, and the winners are the end of it.
+	foreach i, id in got.contested {
+		key = nwiAnnouncedKey("c", id);
+		if (said contains key) continue;
+		out.kind = "loser";
+		out.what = id;
+		out.key = key;
+		return out;
+	}
+	foreach i, who in got.winners {
+		key = nwiAnnouncedKey("w", who);
+		if (said contains key) continue;
+		out.kind = "winner";
+		out.what = who;
+		out.key = key;
+		return out;
+	}
+	if (!nwiThanked(rows)) {
+		out.kind = "thanks";
+		return out;
+	}
+	return out;
+}
+
 // Who has not picked yet, which is what the nudge and then the kick are built
 // from.
 //

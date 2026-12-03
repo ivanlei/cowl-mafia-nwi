@@ -332,6 +332,73 @@ button.nwi-quiet {
 	font-weight: normal;
 }
 
+/* A row the host has already announced themselves.
+ *
+ * STRUCK THROUGH, NOT HIDDEN AND NOT MOVED. The host reads down this box while
+ * they tell the story, so a row that vanished when it was ticked would take
+ * with it the thing they had just said. Grey like .nwi-out, because it is a
+ * row that is DONE rather than a row that is wrong.
+ *
+ * THE RULE IS REPEATED ONTO THE BUTTONS, which is not untidiness -- it is the
+ * only way it works. text-decoration does not propagate into an atomic
+ * inline-level box, and both name cells in these two boxes are a <button> now
+ * that they copy. Without the second selector a ticked row showed no line at
+ * all through the only two things on it anybody reads. */
+.nwi-struck td,
+.nwi-struck .nwi-copy {
+	color: #999;
+	text-decoration: line-through;
+}
+
+.nwi-struck .nwi-name,
+.nwi-struck .nwi-name .nwi-copy {
+	font-weight: normal;
+}
+
+/* The tick column: one checkbox wide, so the heading over it is the widest
+ * thing in it and sets the width. 1% with border-collapse is the shorthand for
+ * "as narrow as the contents allow". */
+.nwi-tick {
+	text-align: center;
+	white-space: nowrap;
+	width: 1%;
+}
+
+/* A heading row over a result table, for the tick column, which cannot say its
+ * own name. Quiet, and lowercase: the row under it is the thing being read.
+ * The same treatment .nwi-channels th has in the settings box, because they
+ * are the same kind of heading -- a bar is a NAME in title case and these are
+ * the question each column answers. */
+.nwi-table th {
+	color: #666;
+	font-size: 0.9em;
+	font-weight: normal;
+	padding: 0 4px 2px;
+	text-align: left;
+}
+
+.nwi-table th:first-child {
+	text-align: center;
+}
+
+/* Typing a name in, under the roster. One row, so the field and its button
+ * stay together instead of the button dropping under the field -- this page is
+ * read on an iPad in a pane as often as in a window.
+ *
+ * The field does not take the rest of the row the way a settings field does: a
+ * KoL name is short, and a box the width of the roster reads as somewhere to
+ * paste a list. */
+.nwi-add {
+	align-items: center;
+	display: flex;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.nwi-add .nwi-text {
+	flex: 0 0 11em;
+}
+
 /* The collisions, which are the raw material for the host's story rather than
  * bookkeeping like the rest -- a faint wash on the body, never on the bar,
  * since a bar of a different blue would read as a different widget. */

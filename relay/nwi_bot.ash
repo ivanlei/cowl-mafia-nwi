@@ -49,12 +49,47 @@ import <nwi_chat.ash>
 
 // --- Signing up ---------------------------------------------------------------
 
+// WHETHER A LINE CARRIES THE OFFER OF A NICKNAME: the command is on, and they
+// have not got one yet.
+//
+// Two callers -- the signup confirmation and a player the host typed in -- and
+// they have to agree. Somebody offered it twice in two different sentences
+// reads two different invitations, and one of them would be stale the moment
+// they took the other.
+boolean nwiNickOffer(string player) {
+	return nwiNickCommandOn() && nwiNickname(player) == "";
+}
+
+// WHAT A SIGNUP IS ANSWERED WITH, which is two lines rather than one.
+//
+// "Confirmed" is the whole of the right answer to somebody who already has a
+// nickname: there is nothing in it for them to decide. For everybody else the
+// signup is the one moment they are certain to read something from the host, so
+// it is where the offer belongs -- and that line names them, because it is a
+// sentence now and not a word.
+//
+// ONLY WHILE THE COMMAND IS ON. With the tick clear !nick is not a command at
+// all -- the message falls through and is read as a signup or a pick (see
+// nwiChat) -- so offering it would be asking forty people to send something
+// that gets tried as an item name.
+//
+// Apart from the sending because it is a CHOICE and the send is not: the reply
+// goes through the dry run, which prints to the gCLI, and nothing can read the
+// gCLI back. It still reads the nickname store and the tick, so it is not a
+// thing a session-less test can call -- the split here buys one call to read
+// rather than a branch in the middle of nwiBotSignup().
+string nwiConfirmLine(string player) {
+	if (!nwiNickOffer(player)) return nwiSayConfirmed();
+	return nwiFill(nwiFill(nwiSayConfirmedNick(), "name", player),
+		"command", nwiNickCommand());
+}
+
 void nwiBotSignup(string sender, string said) {
 	// The same door. A signup's words are kept in the record and shown on the
 	// roster, and they are the first thing a stranger sends.
 	said = nwiSaidClean(said);
 	if (nwiJoin(sender, said)) {
-		nwiSayTo(sender, nwiSayConfirmed());
+		nwiSayTo(sender, nwiConfirmLine(sender));
 		return;
 	}
 	// They did not join, and there are two reasons for that.
@@ -300,6 +335,54 @@ string nwiNickFrom(string said, string command) {
 	return nwiCleanNick(rest);
 }
 
+// A NICKNAME THAT IS SOMEBODY'S REAL NAME, which is not a nickname at all.
+//
+// Pure, and apart from both the roster and the store for the reason
+// nwiNickFrom() is: given the name asked for, who asked for it, and the names
+// it may not be, it answers that and nothing else -- so every case can be
+// checked without a logged-in session to hold a preference.
+//
+// THEIR OWN NAME IS THEIRS. "!nick Spile" from Spile asks to be called what
+// they are already called, which is a no-op and not an offence.
+//
+// AN UNDERSCORE READS AS A SPACE, both ways. KoL writes a name with spaces in
+// chat and with underscores in a URL, and both spellings reach here -- a
+// player's own PM arrives as "Dr Ragon" while the nickname they type may well
+// be "Dr_Ragon". Comparing the two literally would let exactly one of them
+// through, and it would be the deliberate one.
+//
+// NICKNAMES ARE NOT CHECKED AGAINST EACH OTHER, only against real names. Two
+// players calling themselves the same thing is the host's to sort out in the
+// channel; one player answering to another player's REAL name is a prize read
+// out to the wrong person.
+string nwiNickFold(string name) {
+	return name.to_lower_case().replace_string("_", " ");
+}
+
+boolean nwiNickTaken(string nick, string asker, string [int] names) {
+	if (nick == "") return false;
+	string want = nwiNickFold(nick);
+	if (want == nwiNickFold(asker)) return false;
+	foreach i, name in names {
+		if (nwiNickFold(name) == want) return true;
+	}
+	return false;
+}
+
+// Every name in this game a nickname may not be: everybody on the roster and
+// the host.
+//
+// WHATEVER THEIR STATE. A removed or a kicked player is still a real person
+// whose name gets said in this channel, and the host can put them back with
+// the in-game tick at any point up to the picks closing -- so a nickname taken
+// while they were off would come back to the wrong person.
+string [int] nwiNickTakenNames() {
+	string [int] out;
+	foreach key, who in nwiPlayers() out[count(out)] = who.name;
+	out[count(out)] = my_name();
+	return out;
+}
+
 // Somebody naming themselves.
 //
 // IT ANSWERS EITHER WAY, because silence after a command reads as being
@@ -316,6 +399,19 @@ record nwi_nicked {
 nwi_nicked nwiBotNick(string sender, string said) {
 	nwi_nicked out;
 	out.nick = nwiNickFrom(said, nwiNickCommand());
+	// SOMEBODY ELSE'S NAME IS REFUSED AND NOTHING IS STORED. `nick` still
+	// holds what they asked for, because that is what the refusal has to quote
+	// back, and `changed` stays false -- which is now a thing worth reading,
+	// where before it was set on every call.
+	//
+	// The host's own box on the console is not checked, deliberately: they are
+	// the one reading the names out, and the roster row shows them the KoL name
+	// beside the nickname. See nwiNickTaken().
+	if (nwiNickTaken(out.nick, sender, nwiNickTakenNames())) {
+		out.told = nwiSayTo(sender,
+			nwiFill(nwiSayNickTaken(), "nickname", out.nick));
+		return out;
+	}
 	// LAST ONE WINS. nwiSetNickname() rebuilds the map, so this overwrites
 	// whatever the host typed on the console and the host typing on the
 	// console overwrites this. Neither outranks the other.
@@ -357,7 +453,14 @@ void nwiChat(string sender, string message, string channel) {
 	// picks would be tried as an item name and refused.
 	string asked = message;
 	while (asked.starts_with(" ")) asked = asked.substring(1);
-	if (asked.to_lower_case().starts_with(nwiShelfCommand().to_lower_case())) {
+	// OFF MEANS IT IS NOT A COMMAND, exactly as the tick below means it for
+	// !nick: the message falls through and is read as a signup or a pick like
+	// any other, rather than being answered with a refusal. A host who does not
+	// want their Display Case mailed out clears the tick and nothing in the
+	// game mentions the command again -- nwiPicksOpen() reads the same setting
+	// before it offers it.
+	if (nwiShelfCommandOn()
+		&& asked.to_lower_case().starts_with(nwiShelfCommand().to_lower_case())) {
 		nwiBotShelf(sender);
 		return;
 	}

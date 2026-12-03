@@ -46,6 +46,11 @@
 	// headed "Picks closed" had to work out for themselves that those were the
 	// same thing. Two of them did not match and both are below.
 	//
+	// THE ONE QUESTION A MOVE IN THE TABLE ASKS. Written once because it is
+	// offered from two stages and the two must ask the same thing; the host's
+	// own words for what they are agreeing to.
+	var COMPLETE_CONFIRM = 'Are you sure you want to let the script complete game?';
+
 	// idle AND done KEEP THEIR PLAIN ENGLISH. Those two stage names are
 	// internal words rather than anything a host would say, and "Idle" and
 	// "Done" as headings would be a worse page, not a better-matching one.
@@ -96,7 +101,17 @@
 			// different stages both read as "<something> closed" and the one
 			// the game was actually in was the one not named.
 			title: 'The tally',
-			moves: [],
+			// COMPLETE GAME IS A MOVE AND NOT THE WAY OUT, in both stages that
+			// offer it. The way out is the host's own next step, and it stays
+			// where it is: this one is the host handing the rest of the game
+			// over, which is a different kind of decision and belongs with the
+			// other things that are not simply "what comes next".
+			//
+			// It does advance the game, which no other entry in a `moves` list
+			// does -- all the way to `done`, in its own time. That is what the
+			// confirm is for.
+			moves: [{ to: 'complete', label: 'Complete game', warn: true,
+				confirm: COMPLETE_CONFIRM }],
 			out: { to: 'winners', label: 'Read the winners out and send the prizes' }
 		},
 		prizes: {
@@ -104,7 +119,17 @@
 			// Pressing it again re-reads the list and sends whatever is still
 			// owed -- nwiSendPrize() refuses a second send to the same winner,
 			// so this is the way back from a request that stopped halfway.
-			moves: [{ to: 'winners', label: 'Read them out again and send any left' }],
+			//
+			// AND HERE TOO, because the losers and the thank-you are the
+			// script's to say whether or not the host read the winners out
+			// themselves. A winner they have not ticked WILL be read again:
+			// that is what the tick is for, and pressing this after doing it by
+			// hand is the host saying the rest is the script's.
+			moves: [
+				{ to: 'winners', label: 'Read them out again and send any left' },
+				{ to: 'complete', label: 'Complete game', warn: true,
+					confirm: COMPLETE_CONFIRM }
+			],
 			out: { to: 'finish', label: 'Finish the game' }
 		},
 		done: {
@@ -139,6 +164,25 @@
 
 	function canRemove(phase) {
 		return REMOVABLE.indexOf(phase) !== -1;
+	}
+
+	// --- Where a row can be marked as announced -----------------------------
+	//
+	// The tick on a winner's row and on a contested prize's row: the host
+	// announced that one themselves, in the story, in their own words, so
+	// nothing should say it again. It changes nothing about the prize.
+	//
+	// FROM THE TALLY ONWARDS, which is when the server will take it. Both
+	// boxes are drawn earlier than that -- a collision is visible while the
+	// picks are still open -- but the tally is still moving then, so a row
+	// ticked during the picks might not be a row at the end. This list must
+	// agree with nwiMarkAnnounced in nwi_run.ash and is pinned against it in
+	// tests/nwi_relay.test.js, for the reason REMOVABLE above is: a tick that
+	// the server refuses is a tick that does nothing and says nothing.
+	var ANNOUNCEABLE = ['tally', 'prizes'];
+
+	function canAnnounce(phase) {
+		return ANNOUNCEABLE.indexOf(phase) !== -1;
 	}
 
 	// --- What the section bars say ------------------------------------------
@@ -275,6 +319,22 @@
 		return due + ' minute warning is due';
 	}
 
+	// WHEN THE SCRIPTED FINISH SAYS ITS NEXT LINE, as a tail on the status
+	// line. Nought is a run that has just been started and has not said
+	// anything yet -- see nwiComplete(), which writes the timestamp as nought
+	// so the first line goes at once rather than thirty seconds later.
+	//
+	// IT NEVER COUNTS BACKWARDS. The page polls every three seconds and about
+	// once a minute in a backgrounded tab, so a due time that has passed is
+	// ordinary rather than an error, and "next in -47s" is the kind of thing
+	// that only ever shows up in front of somebody. The same rule countdown()
+	// keeps for signups.
+	function nextIn(due, now) {
+		if (!due) return ', next one now';
+		var left = due - now;
+		return left > 0 ? ', next in ' + left + 's' : ', next one now';
+	}
+
 
 
 
@@ -337,7 +397,9 @@
 		// import.
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
 			REMOVABLE: REMOVABLE, canRemove: canRemove,
-			countdown: countdown, warningLabel: warningLabel,
+			ANNOUNCEABLE: ANNOUNCEABLE, canAnnounce: canAnnounce,
+			COMPLETE_CONFIRM: COMPLETE_CONFIRM,
+			countdown: countdown, warningLabel: warningLabel, nextIn: nextIn,
 			CHANNELS: CHANNELS, typingIn: typingIn, pressNow: pressNow,
 			toSay: toSay, notYetHeld: notYetHeld,
 			PLAY_IN_PREF: PLAY_IN_PREF };
@@ -455,8 +517,36 @@
 
 
 
+	// WHAT THE SCRIPT IS DOING WITH THE GAME, in the row where this stage's
+	// buttons were.
+	//
+	// THE HOST'S BUTTONS ARE NOT DRAWN while the run has the game -- they
+	// handed it over, and a page offering both would be two things reading the
+	// winners out. Abandon stays, and Stop is here: see nwiCompleteStop() for
+	// why a run that cannot be stopped was not worth shipping.
+	//
+	// Both numbers come off the server. `completeLeft` is counted from the same
+	// two things that decide what gets said next, so the status cannot disagree
+	// with what actually happens.
+	function drawRunning(into, s) {
+		into.appendChild(el('span', 'nwi-label',
+			'The script is finishing the game — '
+				+ countWord(s.completeLeft || 0, 'line') + ' to say'
+				+ nextIn(s.completeDue, s.now)));
+		into.appendChild(button('Stop', function () {
+			move('completestop');
+		}, 'nwi-careful'));
+	}
+
 	function drawMoves(into, s) {
 		var stage = stageOf(s.phase);
+
+		if (s.completing) {
+			drawRunning(into, s);
+			// Abandon is still drawn below, which is the one press that works
+			// whatever else is happening.
+			stage = { moves: [], out: null };
+		}
 
 		stage.moves.forEach(function (m) {
 			var label = m.label;
@@ -467,8 +557,15 @@
 				if (!which) return;          // none due: no button at all
 				label = which;
 			}
-			into.appendChild(button(label, function () { move(m.to); },
-				m.warn ? 'nwi-careful' : ''));
+			into.appendChild(button(label, function () {
+				// THE QUESTION IS A PROPERTY OF THE MOVE, not another branch
+				// here. Two presses on this page ask before they run -- this
+				// and Abandon below -- and keeping the words with the move is
+				// what stops a second stage offering the same move without
+				// them. Pinned in tests/nwi_relay.test.js.
+				if (m.confirm && !window.confirm(m.confirm)) return;
+				move(m.to);
+			}, m.warn ? 'nwi-careful' : ''));
 		});
 
 		var out = stage.out;
@@ -505,6 +602,45 @@
 		}
 	}
 
+	// --- A name the host types -----------------------------------------------
+	//
+	// THE OTHER DIRECTION OF HAVING NO KEYWORD. Every other name in a game
+	// arrived on a private message, and the in-game tick is how one of those
+	// gets taken off; this is somebody who should be playing and never PM'd --
+	// they asked in the channel, or the host said they could.
+	//
+	// IT SURVIVES THE REPAINT. The field is a text box inside #nwi-body, which
+	// draw() leaves alone while one of them has the focus, so a name longer
+	// than three seconds can be typed. See typingIn().
+	//
+	// AND IT IS EMPTIED BY THAT REPAINT rather than by hand, which is worth
+	// knowing: a name the server refuses -- a misspelling, somebody already on
+	// the list -- is gone from the box by the next poll, and the reason is in
+	// the Results box with the name in it.
+	function addRow() {
+		var wrap = el('div', 'nwi-add');
+		var field = el('input', 'nwi-text');
+		field.placeholder = 'KoL name';
+
+		function add() {
+			var name = (field.value || '').replace(/^\s+|\s+$/g, '');
+			if (!name) return;
+			rowMove('add', name, null);
+		}
+
+		// ENTER ADDS THEM. A field with a button beside it is a form, and
+		// typing a name and then reaching for the mouse is not how anybody
+		// fills one in.
+		field.onkeydown = function (e) {
+			if (e.key !== 'Enter' && e.keyCode !== 13) return;
+			e.preventDefault();
+			add();
+		};
+		wrap.appendChild(field);
+		wrap.appendChild(button('Add player', add, 'nwi-row-btn'));
+		return wrap;
+	}
+
 	function drawRoster(into, s) {
 		var body = box(into, TITLES.roster);
 		note(body, countWord(s.players, 'player')
@@ -532,11 +668,16 @@
 				+ s.turnedAway.join(', '), 'nwi-warnline');
 		}
 
+		var removable = canRemove(s.phase);
 		if (!s.roster.length) {
 			note(body, 'Nobody yet.', 'nwi-quiet');
+			// BEFORE THE RETURN TOO. An empty roster is exactly when a host
+			// types a name in -- the first game of an evening, or a signup
+			// window nobody found -- and the button was below the table that
+			// does not exist yet.
+			if (removable) body.appendChild(addRow());
 			return;
 		}
-		var removable = canRemove(s.phase);
 		var table = el('table', 'nwi-table');
 		s.roster.forEach(function (p) {
 			var gone = p.state === 'kicked' || p.state === 'removed';
@@ -613,6 +754,94 @@
 			table.appendChild(tr);
 		});
 		body.appendChild(table);
+		// AFTER THE ROSTER rather than above it. The question it answers --
+		// "who is missing?" -- is one the host asks of the list they have just
+		// read down.
+		if (removable) body.appendChild(addRow());
+	}
+
+	// --- A cell that copies what it says -------------------------------------
+	//
+	// WHAT IS COPIED IS WHAT IS ON SCREEN: the nicknames and the item name as
+	// the row prints them. A copy that quietly differs from the thing that was
+	// clicked is a trap, and the host is pasting this into a sentence about
+	// people they have been calling by those names all game.
+	//
+	// ONE FUNCTION FOR FOUR CELLS. It was twenty lines inline in the losers
+	// box, and both result boxes have two of these now -- the names and the
+	// prize -- so a copy of those twenty lines is how four buttons stop
+	// behaving the same way.
+	//
+	// `key` IS PER CELL AND NOT PER ROW. The word that says "Copied" is kept by
+	// key (copiedState in nwi_common.js), so two buttons on one row sharing a
+	// key would both light up and the host would not know which one took.
+	function copyCell(key, text, cls) {
+		var cell = el('td', cls);
+		var btn = el('button', 'nwi-copy', text);
+		btn.type = 'button';
+		// A `title` BECOMES THE ACCESSIBLE NAME and hides the label, so a
+		// screen reader heard "Copy these names" and never the names -- which
+		// are the thing on the button and the reason to press it. Spelt out so
+		// both survive.
+		btn.title = 'Copy this';
+		btn.setAttribute('aria-label', text + ' — copy this');
+		cell.appendChild(btn);
+		// The mark is set here as well as on the click, so a repaint that lands
+		// inside the two seconds puts it back rather than taking it away. See
+		// copiedState().
+		copyMark(cell, btn, copiedState(key, Date.now()));
+
+		// THE CELL IS UPDATED IN PLACE, and draw() is NOT called again. draw()
+		// hands answer.did.say to sayThem(), which posts those lines to the
+		// channel -- so redrawing the page to flash a word on a button would
+		// say the last announcement a second time.
+		btn.onclick = function () {
+			copyText(text, function (ok) {
+				markCopied(key, ok);
+				copyMark(cell, btn, ok ? 'ok' : 'no');
+				// Cleared on a timer as well, because a finished game stops
+				// changing and no poll would clear it.
+				setTimeout(function () {
+					copyMark(cell, btn, copiedState(key, Date.now()));
+				}, COPIED_FOR + 60);
+			});
+		};
+		return cell;
+	}
+
+	// --- The tick that says the host said it themselves ----------------------
+	function announcedCell(row) {
+		var cell = el('td', 'nwi-tick');
+		var tick = el('input');
+		tick.type = 'checkbox';
+		tick.checked = !!row.announced;
+		tick.title = 'You have announced this one yourself. Nothing will '
+			+ 'announce it again; the prize still goes out.';
+		// THE KEY THE SERVER GAVE THIS ROW, handed straight back. The page does
+		// not build one: a key spelt at both ends is two spellings of one
+		// thing, and this one decides whether somebody is announced. See
+		// nwiAnnouncedKey() in nwi_game.ash.
+		tick.onchange = function () {
+			rowMove('announced', row.key, tick.checked ? 'true' : 'false');
+		};
+		cell.appendChild(tick);
+		return cell;
+	}
+
+	// A HEADING ROW, because the tick column needs a name and a tick cannot
+	// say one for itself. The other columns are named with it: one heading over
+	// four columns reads as a label for the whole table rather than for its
+	// column.
+	//
+	// LOWERCASE, like the channel table's headings in the settings box and
+	// unlike the section bars. A bar is a name, in title case; these are the
+	// question each column answers.
+	function headRow(table, names) {
+		var tr = el('tr', 'nwi-head');
+		names.forEach(function (name) {
+			tr.appendChild(el('th', null, name));
+		});
+		table.appendChild(tr);
 	}
 
 	function drawShelf(into, s) {
@@ -664,50 +893,19 @@
 		note(body, countWord(s.contested.length, 'item')
 			+ ' nobody gets — the raw material for the story.');
 		var table = el('table', 'nwi-table');
+		var tick = canAnnounce(s.phase);
+		if (tick) headRow(table, ['announced', 'prize', 'who wanted it']);
 		s.contested.forEach(function (c) {
-			var tr = el('tr');
-			tr.appendChild(el('td', 'nwi-name', c.item));
-
-			// THE NAMES ARE A BUTTON. The host writes the story out of this
-			// box and the first thing they do with a group is retype it, so
-			// the row hands over the comma list it is already showing.
-			//
-			// WHAT IS COPIED IS WHAT IS ON SCREEN -- the nicknames, not the
-			// KoL names. A copy that quietly differs from the thing that was
-			// clicked is a trap, and the host is pasting this into a sentence
-			// about people they have been calling by those names all game.
-			var names = copyList(c);
-			var cell = el('td', 'nwi-pick');
-			var btn = el('button', 'nwi-copy', names);
-			btn.type = 'button';
-			btn.title = 'Copy these names';
-			// A `title` BECOMES THE ACCESSIBLE NAME and hides the label, so a
-			// screen reader heard "Copy these names" and never the names --
-			// which are the thing on the button and the reason to press it.
-			// Spelt out here so both survive.
-			btn.setAttribute('aria-label', names + ' — copy these names');
-			cell.appendChild(btn);
-			// The mark is set here as well as on the click, so a repaint that
-			// lands inside the two seconds puts it back rather than taking it
-			// away. See copiedState().
-			copyMark(cell, btn, copiedState(c.item, Date.now()));
-
-			// THE CELL IS UPDATED IN PLACE, and draw() is NOT called again.
-			// draw() hands answer.did.say to sayThem(), which posts those
-			// lines to the channel -- so redrawing the page to flash a word on
-			// a button would say the last announcement a second time.
-			btn.onclick = function () {
-				copyText(names, function (ok) {
-					markCopied(c.item, ok);
-					copyMark(cell, btn, ok ? 'ok' : 'no');
-					// Cleared on a timer as well, because a finished game stops
-					// changing and no poll would clear it.
-					setTimeout(function () {
-						copyMark(cell, btn, copiedState(c.item, Date.now()));
-					}, COPIED_FOR + 60);
-				});
-			};
-			tr.appendChild(cell);
+			// STRUCK THROUGH ONCE THE HOST HAS SAID IT, which is the only thing
+			// the tick does to the row it is on -- what it changes is what gets
+			// announced, and that is not something a row can show.
+			var tr = el('tr', c.announced ? 'nwi-struck' : '');
+			if (tick) tr.appendChild(announcedCell(c));
+			// BOTH CELLS COPY. The host writes the story out of this box and
+			// the first thing they do with a group is retype it; the prize's
+			// name is the other half of the sentence they are writing.
+			tr.appendChild(copyCell('ci:' + c.key, c.item, 'nwi-name'));
+			tr.appendChild(copyCell('cn:' + c.key, copyList(c), 'nwi-pick'));
 			table.appendChild(tr);
 		});
 		body.appendChild(table);
@@ -718,13 +916,17 @@
 		var body = box(into, TITLES.winners);
 		note(body, countWord(s.winners.length, 'winner') + '.');
 		var table = el('table', 'nwi-table');
+		var tick = canAnnounce(s.phase);
+		if (tick) headRow(table, ['announced', 'winner', 'prize', 'sent']);
 		s.winners.forEach(function (w) {
-			var tr = el('tr');
+			var tr = el('tr', w.announced ? 'nwi-struck' : '');
+			if (tick) tr.appendChild(announcedCell(w));
 			// SHOWN, NOT `name`. The Send button below still hands `w.name`
 			// back to the server -- a prize addressed to a nickname goes to
-			// nobody -- but the row reads as the host talks.
-			tr.appendChild(el('td', 'nwi-name', w.shown || w.name));
-			tr.appendChild(el('td', 'nwi-pick', w.item));
+			// nobody -- but the row reads as the host talks, and so does what
+			// the cell copies.
+			tr.appendChild(copyCell('wn:' + w.key, w.shown || w.name, 'nwi-name'));
+			tr.appendChild(copyCell('wi:' + w.key, w.item, 'nwi-pick'));
 			var act = el('td', 'nwi-send');
 			// "sending" MEANS A TRY THAT DID NOT FINISH, and it has to keep
 			// its button. nwiSendPrize() writes it before calling the send and
@@ -954,6 +1156,27 @@
 		if (answer.closeAt && answer.now >= answer.closeAt) move('close');
 	}
 
+	// THE SCRIPTED FINISH'S CLOCK, beside the signup ladder's and for the same
+	// reason: the page is the only thing that can speak, so the page is the
+	// only thing that can decide a line goes out now.
+	//
+	// IT ASKS WHETHER A STEP IS DUE and nothing else -- the server holds the
+	// timestamp and refuses a step that is not due, so a console opened in the
+	// middle of a run picks it up on its first poll and two consoles cannot
+	// each say the next line. A backgrounded tab polls about once a minute,
+	// which makes the finish slow rather than wrong.
+	//
+	// `saying` MATTERS HERE. A step hands back one line for the queue to say,
+	// and asking for the next while that one is still going out would put two
+	// in the queue with the page's own send gap between them instead of the
+	// host's thirty seconds.
+	function onComplete(answer) {
+		if (!answer.completing) return;
+		if (moving || saying) return;
+		if (answer.completeDue && answer.now < answer.completeDue) return;
+		move('completestep');
+	}
+
 	function drawSaid(s) {
 		if (!s.did) return;
 		var at = document.getElementById('nwi-said');
@@ -1098,6 +1321,24 @@
 			+ (s.nickCommand || '!nick') + ' <name>'));
 		body.appendChild(nick);
 
+		// LETTING PLAYERS ASK FOR THE PRIZE LIST, the same shape as the tick
+		// above and off in the same way: the message falls through and is read
+		// as a signup or a pick rather than being refused. It also decides
+		// whether the picks announcement offers the command at all --
+		// nwiPicksOpen() reads the same setting.
+		var shelfAsk = el('label', 'nwi-setting');
+		var shelfTick = el('input');
+		shelfTick.type = 'checkbox';
+		shelfTick.checked = !!s.shelfCommandOn;
+		shelfTick.onchange = function () {
+			setPref('nwiShelfCommandOn', shelfTick.checked ? 'true' : 'false');
+		};
+		shelfAsk.appendChild(shelfTick);
+		shelfAsk.appendChild(el('span', null,
+			' Let players ask for the prize list by kmail with '
+			+ (s.shelfCommand || '!shelf')));
+		body.appendChild(shelfAsk);
+
 		[['nwiShelfName', 'Display Case shelf', s.shelfName],
 		 ['nwiPlayerCap', 'Player cap (0 = unlimited)', String(s.cap)],
 		 ['nwiSignupMinutes', 'Signups run for (minutes)', String(s.signupMinutes)],
@@ -1156,6 +1397,7 @@
 		// After the Results box exists, so the lines land inside it as they go.
 		sayThem(answer);
 		onTheClock(answer);
+		onComplete(answer);
 
 		// THE THIRD REGION THAT HOLDS A TEXT BOX, since the roster grew a
 		// nickname a row. Without this, typing one would be thrown away by the
