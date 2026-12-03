@@ -242,9 +242,11 @@ same records:
 | **By Item** | an item that has ever been on a shelf: how often it appeared, how often it was won, and a histogram of how many people wanted it each time. |
 | **By Player** | by KoL name or by what you call them now, either box completing the other: every prize they ever picked, and whether they got it. |
 
-The losers of a contested prize are a button: pressing it copies the names as
-a comma-separated list, which is what you want when you are about to say
-something about them in chat.
+The losers of a contested prize are a button: pressing it copies the names
+ready to drop into a sentence — `Al & Dove`, or `Al, Dove & Skent` — which is
+what you want when you are about to say something about them in chat. The same
+button is in the console's own "Nobody Gets These" box, and copies the same
+way.
 
 **It is a page and not a section of the console**, which it was at first. The
 console asks the endpoint for the whole game every three seconds, and reading

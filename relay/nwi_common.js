@@ -54,9 +54,31 @@
 	// nicknamed list and `who` its KoL one; the fallback is there because a
 	// page is cached by the relay browser and may be a version ahead of the
 	// scripts answering it.
+	//
+	// AN AMPERSAND BEFORE THE LAST ONE, because of what this is FOR. The host
+	// presses it while writing a sentence about these people -- "Al & Dove
+	// both wanted the plover's egg" -- and a trailing comma list is the one
+	// part of that sentence they would have to fix by hand every time.
+	//
+	// "&" AND NOT "and", unlike nwiJoinAnd() in nwi_run.ash, which writes the
+	// word because it is building a line the script says out loud. This is
+	// pasted into a line the host is writing, and they can type the word if
+	// they want it.
+	//
+	// SPLITTING ON ", " IS SAFE HERE, which it would not be for an item list:
+	// a KoL name cannot contain a comma, and neither can a nickname -- see
+	// NWI_NICK_OK in nwi_prefs.ash, which is an allow list with no comma in
+	// it. That is the same reasoning nwiShownJoined() writes down for taking
+	// the server's own list apart.
+	function ampersandLast(joined) {
+		var names = joined.split(', ').filter(function (n) { return n !== ''; });
+		if (names.length < 2) return names.join('');
+		return names.slice(0, -1).join(', ') + ' & ' + names[names.length - 1];
+	}
+
 	function copyList(row) {
 		if (!row) return '';
-		return String(row.shown || row.who || '');
+		return ampersandLast(String(row.shown || row.who || ''));
 	}
 
 	// A NON-SECURE CONTEXT IS NOT THE ONLY WAY THIS FAILS. The relay browser
@@ -275,7 +297,8 @@
 	var API = {
 		countWord: countWord,
 		sentMany: sentMany,
-		copyList: copyList, copyText: copyText, copyMark: copyMark,
+		copyList: copyList, ampersandLast: ampersandLast,
+		copyText: copyText, copyMark: copyMark,
 		copiedMark: copiedMark, copiedState: copiedState, markCopied: markCopied,
 		COPIED_FOR: COPIED_FOR,
 		nameHit: nameHit, rankNames: rankNames,

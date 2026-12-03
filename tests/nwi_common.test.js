@@ -66,18 +66,47 @@ check('nor nought', nwi.sentMany('failed|11107|0'), '');
 // --- Copying the losers ------------------------------------------------------
 //
 // The host writes the story out of the "Nobody Gets These" box, so the names
-// are a button that puts the comma list on the clipboard.
+// are a button that puts them on the clipboard.
 
 // WHAT IS COPIED IS WHAT IS ON SCREEN -- the nicknames, not the KoL names. A
 // copy that quietly differs from the thing that was clicked is a trap.
 check('the shown names are what gets copied',
-	nwi.copyList({ who: 'Alder, Dovetail', shown: 'Al, Dove' }), 'Al, Dove');
+	nwi.copyList({ who: 'Alder, Dovetail', shown: 'Al, Dove' }), 'Al & Dove');
 // The page is cached by the relay browser and can be a version ahead of the
 // scripts answering it, so a row without `shown` still copies something.
 check('a row from an older server still copies',
-	nwi.copyList({ who: 'Alder, Dovetail' }), 'Alder, Dovetail');
+	nwi.copyList({ who: 'Alder, Dovetail' }), 'Alder & Dovetail');
 check('and nothing at all copies nothing', nwi.copyList(null), '');
 check('nor does an empty row', nwi.copyList({}), '');
+
+// AN AMPERSAND BEFORE THE LAST ONE, because of what the button is for: the
+// host presses it in the middle of writing a sentence about these people, and
+// a trailing comma list is the one part of that sentence they would otherwise
+// fix by hand every single time.
+//
+// The server sends the list comma-joined, which is right for the row it is
+// read off; this is the shape it goes onto the clipboard in. Two names and
+// more than two read differently and both are spelt out here, because the
+// two-name case is the common one and is the one an "all but the last, then
+// the last" rule gets wrong.
+check('two names are joined with an ampersand',
+	nwi.ampersandLast('Al, Dove'), 'Al & Dove');
+check('three keep their commas up to the last',
+	nwi.ampersandLast('Al, Dove, Skent'), 'Al, Dove & Skent');
+check('and so do four',
+	nwi.ampersandLast('Al, Dove, Skent, Tenon'), 'Al, Dove, Skent & Tenon');
+// ONE NAME IS NOT A LIST. A contested prize always has two or more on it --
+// that is what makes it contested -- but this is handed whatever the server
+// sent, and a lone name with an ampersand hanging off it would be the kind of
+// thing nobody notices until it is in a chat line.
+check('one name is left alone', nwi.ampersandLast('Al'), 'Al');
+check('and nothing is nothing', nwi.ampersandLast(''), '');
+// SPLITTING ON ", " IS SAFE for these and nowhere near safe for an item list:
+// a KoL name cannot contain a comma, and neither can a nickname (NWI_NICK_OK
+// is an allow list with no comma in it). A name with a space in it is the case
+// that has to keep working, and it is also the one a split on "," would break.
+check('a name with a space in it survives',
+	nwi.ampersandLast('Dr Ragon, Master Skent'), 'Dr Ragon & Master Skent');
 
 // THE MARK HAS TO SURVIVE A REPAINT. The page redraws every three seconds, so
 // a flash written onto a node is wiped by the next poll -- which meant the
@@ -119,7 +148,7 @@ check('and a row with no name never matches', nwi.copiedMark(JUST, '', NOW), '')
 
 check('a prize row copies the shown names',
 	nwi.copyList({ who: 'Dr Ragon, Skent', shown: 'DocR, Master Skent' }),
-	'DocR, Master Skent');
+	'DocR & Master Skent');
 
 // The ranking is what makes a cross-name match usable rather than merely
 // possible: a prefix on EITHER name beats a substring on either.
