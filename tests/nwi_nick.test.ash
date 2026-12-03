@@ -28,6 +28,14 @@ void check(string what, string got, string want) {
 	}
 }
 
+void checkBool(string what, boolean got, boolean want) {
+	if (got == want) print("ok   " + what + ": " + got);
+	else {
+		print("FAIL " + what + ": got " + got + ", wanted " + want, "red");
+		failures = failures + 1;
+	}
+}
+
 void checkInt(string what, int got, int want) {
 	if (got == want) print("ok   " + what + ": " + got);
 	else {
@@ -230,6 +238,54 @@ void main() {
 	// parse failure with "The script did not answer. Is it installed?" -- so
 	// one character in a nickname took the console out and blamed the install.
 	check("a nickname cannot carry one", nwiCleanNick("Bir\rdy"), "Bir dy");
+
+	// --- A nickname that is somebody's real name --------------------------------
+	//
+	// WHAT IT COSTS TO GET WRONG. A nickname is what the host says out loud all
+	// evening -- the roster, the nudges, the winners -- so a player calling
+	// themselves by another player's name makes a line that names the wrong
+	// person, and the line that matters most is the one that reads the winners
+	// out.
+	//
+	// Every case below is a way round it that somebody would actually type.
+	//
+	// NAMED RATHER THAN WRITTEN AT THE CALL: ASH takes an aggregate literal in
+	// a declaration and nowhere else, so nwiNickTaken(.., { "Spile" }) is
+	// "Expected ), found {".
+	string [int] here = { "Spile", "Dr Ragon", "COwliCK" };
+	string [int] underscored = { "Mortise_Lock" };
+	string [int] twoPlayers = { "Spile", "Dowel" };
+
+	checkBool("another player's name is taken",
+		nwiNickTaken("Spile", "Tenon", here), true);
+	checkBool("and so is the host's",
+		nwiNickTaken("COwliCK", "Tenon", here), true);
+	// THEIR OWN NAME IS THEIRS, which is not a special case so much as the
+	// absence of one: "!nick Spile" from Spile asks to be called what they are
+	// already called.
+	checkBool("their own name is theirs",
+		nwiNickTaken("Spile", "Spile", here), false);
+	checkBool("whatever case they type it in",
+		nwiNickTaken("sPiLe", "tenon", here), true);
+	// KoL WRITES A NAME BOTH WAYS -- spaces in chat, underscores in a URL --
+	// and both spellings reach this. Comparing them literally would let
+	// exactly one of them through, and it would be the deliberate one.
+	checkBool("an underscore does not get round a space",
+		nwiNickTaken("Dr_Ragon", "Tenon", here), true);
+	checkBool("nor a space round an underscore",
+		nwiNickTaken("mortise lock", "Tenon", underscored), true);
+	checkBool("a name nobody in the game has is free",
+		nwiNickTaken("Birdy", "Tenon", here), false);
+	// A BARE "!nick" clears the nickname and must not be refused on the way --
+	// there is nothing in an empty string to collide with.
+	checkBool("and an empty nickname is not taken",
+		nwiNickTaken("", "Tenon", here), false);
+	// A NICKNAME IS NOT CHECKED AGAINST ANOTHER NICKNAME, only against real
+	// names. Two players calling themselves the same thing is the host's to
+	// sort out in the channel; the list handed in holds KoL names and nothing
+	// else, which is what nwiNickTakenNames() builds.
+	checkBool("two players may still choose the same nickname",
+		nwiNickTaken("Birdy", "Tenon", twoPlayers), false);
 
 	if (failures == 0) print("nwi_nick: all cases passed", "green");
 	else print(failures + " failure(s)", "red");

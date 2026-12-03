@@ -132,6 +132,107 @@ check('and while the roster is being read out', nwi.canRemove('closed'), true);
 
 check('an unknown stage offers nothing', nwi.canRemove('nonsense'), false);
 
+// --- Handing the rest of the game over ---------------------------------------
+//
+// "Complete game" is the one entry in a moves list that ADVANCES the game --
+// all the way to done, in its own time, saying a line every thirty seconds and
+// sending prizes behind them. Everything else in a moves list repeats
+// something inside its stage.
+//
+// So the thing worth pinning is not where it is but that it cannot be pressed
+// by accident: a confirm, in both stages that offer it, in the same words.
+// Getting that wrong does not look wrong -- it looks like a button.
+
+const completeIn = (stage) =>
+	nwi.STAGES[stage].moves.filter((m) => m.to === 'complete');
+
+check('the tally offers it', completeIn('tally').length, 1);
+check('and so does sending prizes', completeIn('prizes').length, 1);
+check('and nowhere else does',
+	ORDER.filter((s) => completeIn(s).length > 0), ['tally', 'prizes']);
+
+['tally', 'prizes'].forEach((stage) => {
+	const m = completeIn(stage)[0];
+	check(`${stage}'s is marked careful`, m.warn, true);
+	check(`${stage}'s asks first`, m.confirm, nwi.COMPLETE_CONFIRM);
+});
+
+// AND NOTHING ELSE ASKS. A confirm on a move that only repeats something
+// inside its stage is a dialog in the way; the point of the question is that
+// it is rare enough to be read.
+check('only the one move asks anything',
+	ORDER.reduce((n, s) => n + nwi.STAGES[s].moves.filter((m) => m.confirm).length, 0),
+	2);
+
+check('and it asks in the host\'s words', nwi.COMPLETE_CONFIRM,
+	'Are you sure you want to let the script complete game?');
+
+// --- Where a row can be marked as announced ----------------------------------
+//
+// The tick in the winners and losers boxes: the host announced that row
+// themselves, so nothing should announce it again. Same rule as REMOVABLE
+// above -- nwiMarkAnnounced in nwi_run.ash takes it in the tally and in
+// sending prizes and refuses it everywhere else, and this is the copy of that
+// window the page draws from.
+
+check('every stage a row can be announced in is a real stage',
+	nwi.ANNOUNCEABLE.every((s) => ORDER.indexOf(s) !== -1), true);
+
+check('from the tally', nwi.canAnnounce('tally'), true);
+check('and while the prizes go out', nwi.canAnnounce('prizes'), true);
+
+// NOT BEFORE THE PICKS CLOSE, and this is the one worth saying out loud: both
+// boxes are DRAWN earlier than that -- a collision is visible while people are
+// still picking -- so the natural thing is to draw the tick with them. The
+// tally is still moving then, and a row ticked during the picks might not be a
+// row at the end: somebody changes their pick, a straggler is kicked, and the
+// prize that nobody was getting is suddenly one person's.
+['idle', 'signups', 'closed', 'shelf', 'picks'].forEach((stage) => {
+	check(`nothing is announced in ${stage}`, nwi.canAnnounce(stage), false);
+});
+check('an unknown stage announces nothing', nwi.canAnnounce('nonsense'), false);
+
+// WHERE REMOVAL STOPS IS WHERE THIS STARTS, which is not a coincidence: both
+// are the moment the tally stops moving. A stage in both lists would mean a
+// row could be announced and then have one of its names taken off it.
+check('no stage is both', ORDER.filter(
+	(s) => nwi.canRemove(s) && nwi.canAnnounce(s)), []);
+
+// --- When the run says its next line -----------------------------------------
+//
+// The same rule countdown() keeps and for the same reason: a page that polls
+// every three seconds, and about once a minute in a backgrounded tab, is
+// routinely looking at a due time that has passed. "next in -47s" is the kind
+// of thing that only ever shows up in front of somebody.
+
+check('a wait is said in seconds', nwi.nextIn(1000, 982), ', next in 18s');
+check('due now says so', nwi.nextIn(1000, 1000), ', next one now');
+check('and overdue says the same', nwi.nextIn(1000, 1047), ', next one now');
+// Nought is a run that has just been handed the game: nwiComplete() writes the
+// timestamp as nought exactly so the first line goes at once.
+check('a run that has said nothing yet goes now', nwi.nextIn(0, 1000),
+	', next one now');
+
+// --- One flash, one button ----------------------------------------------------
+//
+// The word that says "Copied" is kept by key (copiedState in nwi_common.js),
+// and there are four copy buttons now -- the names and the prize in each of
+// the two result boxes, two of them on the same row. Two buttons sharing a key
+// would both light up and the host would not know which one took, which is the
+// exact failure the "Not copied" state exists to prevent.
+//
+// READ OUT OF THE SOURCE, because the keys are built at four call sites and
+// there is nothing to export. It is the prefixes that have to differ; the row's
+// own key does the rest.
+const source = require('fs').readFileSync(
+	require('path').join(__dirname, '..', 'relay', 'nwi_relay.js'), 'utf8');
+const prefixes = (source.match(/copyCell\('([a-z]+):'/g) || [])
+	.map((m) => m.replace(/^copyCell\('|:'$/g, ''));
+
+check('four cells copy', prefixes.length, 4);
+check('and no two of them share a key',
+	new Set(prefixes).size, prefixes.length);
+
 // --- The countdown ----------------------------------------------------------
 //
 // It counts down to a time the host chose, and past that time it says so
