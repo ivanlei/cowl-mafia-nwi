@@ -82,7 +82,7 @@ ORDER.forEach((stage, i) => {
 // and the suite would stay green.
 check('the stages with moves inside them',
 	ORDER.filter((s) => nwi.STAGES[s].moves.length > 0),
-	['signups', 'shelf', 'picks', 'prizes']);
+	['signups', 'shelf', 'picks', 'tally', 'prizes']);
 
 ORDER.forEach((stage) => {
 	const s = nwi.STAGES[stage];
