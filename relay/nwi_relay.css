@@ -364,6 +364,21 @@ button.nwi-quiet {
 	width: 1%;
 }
 
+/* Why a prize did not go, on a row of its own under the winner it is about.
+ *
+ * NOT IN THE STATE CELL. That cell is a right-aligned sliver holding one word,
+ * and a sentence in it would push the names off the table. A full-width row
+ * reads as what it is -- a note attached to the row above -- and it only
+ * exists when there is something to say.
+ *
+ * No top border, so it reads as part of the row above rather than as another
+ * winner. */
+.nwi-why td {
+	border-top: 0;
+	font-size: 11px;
+	padding-top: 0;
+}
+
 /* A heading row over a result table, for the tick column, which cannot say its
  * own name. Quiet, and lowercase: the row under it is the thing being read.
  * The same treatment .nwi-channels th has in the settings box, because they
