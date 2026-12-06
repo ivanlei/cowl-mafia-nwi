@@ -273,7 +273,36 @@ record nwi_shelf_read {
 	string why;        // why not, when it is not ok
 	int shelf;         // which shelf number was read
 	int items;         // how many prizes are on it
+	// Prizes KoLmafia cannot see in its own copy of the Display Case. Not a
+	// refusal -- see nwiShelfUnseen() -- but the host should hear it now
+	// rather than from a Send button at the end of the evening.
+	int unseen;
 };
+
+// THE PRIZES KoLmafia CANNOT SEE, which is not the same as the prizes that are
+// not there.
+//
+// display_amount() answers out of a list KoLmafia fetched once this session
+// and cannot be made to fetch again from ASH -- DisplayCaseManager.clearCache()
+// has one caller and it is the login. If that fetch happened before a prize
+// reached the case, or before KoLmafia had ever heard of the item, the prize
+// reads as absent for the rest of the evening. nwiSendPrize() no longer
+// believes it, and asks KoL instead; this is so the host is told while they
+// are still standing at the case.
+//
+// COUNTED HERE BECAUSE THIS IS THE FIRST MOMENT IT CAN BE. Reading the shelf
+// is also what makes display_amount() fetch the case for the first time in
+// most sessions -- which is the right moment, because the host has just
+// finished stocking it.
+int nwiShelfUnseen(nwi_prize [item] prizes) {
+	int unseen = 0;
+	foreach what, prize in prizes {
+		if (display_amount(what) + item_amount(what) < prize.count) {
+			unseen = unseen + 1;
+		}
+	}
+	return unseen;
+}
 
 // The one page fetch this feature makes outside of sending a prize. Called by
 // the console's "Read shelf" and "Refresh", never by the chat handler.
@@ -361,5 +390,6 @@ nwi_shelf_read nwiShelfFetch() {
 	out.ok = true;
 	out.shelf = live.shelf;
 	out.items = count(prizes);
+	out.unseen = nwiShelfUnseen(prizes);
 	return out;
 }

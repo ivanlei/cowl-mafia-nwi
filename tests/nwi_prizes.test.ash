@@ -122,6 +122,71 @@ void main() {
 		"failed|" + $item[Frosty's frosty mug].to_int() + "|11");
 	check("and it reads back as eleven", nwiSentCountOf(mugRow), 11);
 
+	// --- A send that did not go, and what the row remembers of it --------------
+	//
+	// WHAT THIS IS FOR. On 2026-12-06 a prize would not send and the console
+	// said nothing: three of nwiSendPrize()'s exits returned without writing a
+	// row at all, so the winner's row showed no state and an unspent Send
+	// button, and the only account of the failure was a line in the Results
+	// box that the next three-second poll replaced. The reason lives in the
+	// row now, which is the thing that survives a repaint.
+
+	// A ROW WITH NOTHING TO EXPLAIN is the row it always was, byte for byte --
+	// the field is written only when there is a reason, so a record file does
+	// not grow a trailing separator on every line for the sake of the
+	// exception. The two checks above this pin that.
+	checkSame("no reason, no field", nwiSentRow("ok", 3628, 2, ""),
+		"ok|3628|2");
+
+	checkSame("a row carries the reason",
+		nwiSentRow("failed", 12404, 1, "this KoLmafia does not know it"),
+		"failed|12404|1|this KoLmafia does not know it");
+	checkSame("and the reason reads back",
+		nwiSentWhyOf("failed|12404|1|this KoLmafia does not know it"),
+		"this KoLmafia does not know it");
+
+	// THE ID IS THE REAL ONE, not what.to_int(). An item this KoLmafia cannot
+	// resolve is $item[none], whose to_int() is -1 -- so the row would record
+	// a prize of nothing, and nothing could say afterwards what was owed. That
+	// is the exact case the reason exists for, so it is the one case the row
+	// must not lose.
+	check("the id is kept whole", nwiSentIdOf("failed|12404|1|unknown"), 12404);
+	check("even for a prize that sent", nwiSentIdOf("ok|3628|2|"), 3628);
+
+	// A ROW FROM BEFORE TODAY has three fields and must read as a send with
+	// nothing to explain, not as a broken row.
+	checkSame("an old row has no reason", nwiSentWhyOf("ok|3628|2"), "");
+	checkSame("and nor does a short one", nwiSentWhyOf("ok|3628"), "");
+	check("an old row still gives its id", nwiSentIdOf("ok|3628|2"), 3628);
+	check("and its count", nwiSentCountOf("ok|3628|2"), 2);
+	// THE COUNT IS STILL THE THIRD FIELD with a reason behind it, which is why
+	// the reason went last: every reader that has ever looked at one of these
+	// splits and indexes.
+	check("a new row still gives its count", nwiSentCountOf("failed|12404|3|why"), 3);
+
+	// "|" IS THE FIELD SEPARATOR, so a reason may not contain one. Taken out
+	// on the way in rather than escaped -- a reason is a sentence somebody
+	// reads, and the alternative is a row that reads back truncated.
+	checkSame("a separator in the reason cannot split the row",
+		nwiSentRow("failed", 1, 1, "a|b"), "failed|1|1|a/b");
+	// And if one ever reached a row by another route, it reads whole rather
+	// than as its first clause.
+	checkSame("and one that got in anyway reads whole",
+		nwiSentWhyOf("failed|1|1|a|b"), "a/b");
+
+	// --- Naming a prize this KoLmafia may not know -----------------------------
+	//
+	// A record keeps item IDS, because an id means the same thing to every
+	// KoLmafia that reads the record back. An item does not: a prize newer
+	// than the build is $item[none], and nwiItemName() of that is the word
+	// "none" -- which the winners line would have read out loud in a channel.
+	checkSame("a prize it knows is named",
+		nwiPrizeNameOf(3628), "pair of ragged claws");
+	// 999999 is past any item KoL has, so this case cannot stop being true the
+	// way naming a real-but-new id would.
+	checkSame("and one it does not is named by its id",
+		nwiPrizeNameOf(999999), "item #999999");
+
 	if (failures == 0) print("nwi_prizes: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
 }

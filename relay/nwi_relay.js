@@ -28,6 +28,7 @@
 	if (!ui) throw new Error('nwi_relay.js: load nwi_common.js first');
 	var el = ui.el, box = ui.box, note = ui.note, button = ui.button;
 	var countWord = ui.countWord, sentMany = ui.sentMany, folded = ui.folded;
+	var sentWhy = ui.sentWhy;
 	var copyText = ui.copyText, copyMark = ui.copyMark, copyList = ui.copyList;
 	var copiedState = ui.copiedState, markCopied = ui.markCopied;
 	var COPIED_FOR = ui.COPIED_FOR;
@@ -959,6 +960,27 @@
 			}
 			tr.appendChild(act);
 			table.appendChild(tr);
+
+			// AND WHY IT DID NOT GO, under the row it is about.
+			//
+			// A ROW OF ITS OWN, because the reason is a sentence and the state
+			// cell is a right-aligned sliver -- "could not take X out of your
+			// Display Case for Y -- asked for 1 of the 1 on the shelf..." in
+			// there would push the names off the table.
+			//
+			// FROM THE RECORD, NOT FROM THE MOVE. A failure used to live only
+			// in the Results box, which the next three-second poll replaces --
+			// so a host who pressed Send and looked away had no way back to
+			// what it said. This is drawn from the winner's own `sent:` row,
+			// so it survives the repaint, the next move, and closing the
+			// console. That is the whole of what went wrong on 2026-12-06.
+			var why = sentWhy(w.sent);
+			if (!why) return;
+			var note = el('tr', 'nwi-why');
+			var cell = el('td', 'nwi-warnline', why);
+			cell.colSpan = tick ? 4 : 3;
+			note.appendChild(cell);
+			table.appendChild(note);
 		});
 		body.appendChild(table);
 	}

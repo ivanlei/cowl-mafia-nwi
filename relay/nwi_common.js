@@ -47,7 +47,26 @@
 		return ' \u00d7' + many;
 	}
 
-	// --- Copying a list of names ---------------------------------------------
+	// WHY A SEND DID NOT GO, off the record's own row.
+	//
+	// The row is "state|id|count|why". Everything before the reason was there
+	// already -- the reason is new, and it is new because of the evening a
+	// prize would not send and the console had nothing to say about it: the
+	// only account of the failure was a line in the Results box that the next
+	// three-second poll replaced.
+	//
+	// A row from before today has three fields and answers "", which is the
+	// same as a row that went fine.
+	function sentWhy(row) {
+		var bits = String(row || '').split('|');
+		if (bits.length < 4) return '';
+		// Rejoined rather than cut at the first separator: nwiSentRow() takes
+		// "|" out of a reason, and a row that somehow held one should read as
+		// a sentence rather than as its first clause.
+		return bits.slice(3).join('|');
+	}
+
+	// --- Copying a list of names ---------------------------------------------	// --- Copying a list of names ---------------------------------------------
 	//
 	// WHAT GOES ON THE CLIPBOARD for one contested prize: the names as the
 	// host says them, which is what the row prints. `shown` is the server's
@@ -296,7 +315,7 @@
 	// no document and would otherwise return before reaching this.
 	var API = {
 		countWord: countWord,
-		sentMany: sentMany,
+		sentMany: sentMany, sentWhy: sentWhy,
 		copyList: copyList, ampersandLast: ampersandLast,
 		copyText: copyText, copyMark: copyMark,
 		copiedMark: copiedMark, copiedState: copiedState, markCopied: markCopied,

@@ -63,6 +63,28 @@ check('nor a null', nwi.sentMany(null), '');
 check('nor a count that is not a number', nwi.sentMany('ok|11107|lots'), '');
 check('nor nought', nwi.sentMany('failed|11107|0'), '');
 
+// --- Why a send did not go ----------------------------------------------------
+//
+// The row is "state|id|count|why", and the reason is the part that was
+// missing: a send that failed used to say so only in the Results box, which
+// the next three-second poll replaces. The host pressed Send, looked away, and
+// had no way back to what it said.
+
+check('a reason reads off the row',
+	nwi.sentWhy('failed|12404|1|this KoLmafia does not know it'),
+	'this KoLmafia does not know it');
+// A row from before today has three fields, and a send that went fine has
+// nothing to explain. Both are "".
+check('a row that went fine has none', nwi.sentWhy('ok|3628|2'), '');
+check('nor does an old two-field row', nwi.sentWhy('ok|3628'), '');
+check('nor does nothing at all', nwi.sentWhy(''), '');
+check('nor does a missing row', nwi.sentWhy(null), '');
+// nwiSentRow takes the separator out on the way in, so this should not
+// happen -- but a reason read back as its first clause would be worse than
+// one read back with a stray character in it.
+check('a separator in the reason does not cut it short',
+	nwi.sentWhy('failed|1|1|a|b'), 'a|b');
+
 // --- Copying the losers ------------------------------------------------------
 //
 // The host writes the story out of the "Nobody Gets These" box, so the names
