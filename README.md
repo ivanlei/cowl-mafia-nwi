@@ -50,6 +50,26 @@ falls back to a gift box when the winner is in Hardcore or Ronin, which is most
 of them. A winner it could not send to keeps a button of their own, and pressing
 the announcement again picks up whatever is left: nothing is ever sent twice.
 
+**And a send that fails says why, on the row.** Every refusal is written into
+the winner's own record, so the reason is still there after the next repaint,
+after the next move, and after the console has been closed and reopened —
+which is the difference between a prize that will not send and a prize nobody
+has got round to. The row keeps its Send button either way.
+
+Two of those reasons are worth knowing before they happen:
+
+- **a prize newer than your KoLmafia.** Item data ships with the build, so a
+  brand-new item is one KoLmafia has never heard of. It will still appear on
+  the shelf and still be picked — KoLmafia learns an item it meets on a page —
+  but it cannot be mailed by id, and the row says so by number: *this KoLmafia
+  does not know item 12404*. Update KoLmafia, or hand that one over yourself.
+- **a prize KoLmafia cannot see in your Display Case.** It looks in the case
+  once a session and nothing in a script can make it look again, so a prize
+  put out after that first look reads as absent all evening. The send asks KoL
+  for the item anyway rather than believing the stale answer, and reading the
+  shelf now counts how many are in that state and tells you while you are
+  still standing at the case.
+
 **And finishes the game, if you let it.** See
 [Letting it finish](#letting-it-finish) below. Once the story is told, what is
 left is a sequence rather than a decision, and **Complete game** hands it over:
