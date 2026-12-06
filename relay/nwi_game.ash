@@ -263,6 +263,22 @@ string nwiItemName(item what) {
 	return what.to_string().entity_decode();
 }
 
+// A PRIZE'S NAME WHEN THERE MAY NOT BE ONE.
+//
+// A game's record keeps item IDS, which is right: an id means the same thing
+// to every KoLmafia that reads the record back. An item does not -- a prize
+// newer than the KoLmafia reading it is $item[none], and nwiItemName() of that
+// is the word "none".
+//
+// Which would be read out loud. The winners line is built from the tally, so
+// an unresolvable prize announced the host saying somebody had won "none" in
+// the channel. Said as "item #12404" instead: wrong-looking, which it is, and
+// nobody is told they won nothing.
+string nwiPrizeNameOf(int id) {
+	item what = id.to_item();
+	return what == $item[none] ? "item #" + id : nwiItemName(what);
+}
+
 string nwiKey(string player) {
 	return "player:" + player.to_lower_case();
 }

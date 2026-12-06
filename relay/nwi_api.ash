@@ -212,7 +212,7 @@ void nwiStateJson(buffer out) {
 	foreach i, id in got.contested {
 		nwiComma(out, first);
 		first = false;
-		out.append("{\"item\":" + nwiQuote(nwiItemName(id.to_int().to_item())));
+		out.append("{\"item\":" + nwiQuote(nwiPrizeNameOf(id.to_int())));
 		// BOTH NAMES. `who` is KoL's, which is what anything acting on a
 		// player needs; `shown` is what the host calls them, which is what the
 		// page prints and what the copy button puts on the clipboard.
@@ -232,13 +232,17 @@ void nwiStateJson(buffer out) {
 	foreach i, who in got.winners {
 		nwiComma(out, first);
 		first = false;
-		item what = got.won[who.to_lower_case()].to_item();
 		// `name` IS KoL'S AND MUST STAY SO: the row's Send button hands it
 		// straight back as `do=send&arg=`, and a prize addressed to a nickname
 		// would go to nobody. `shown` is for reading.
 		out.append("{\"name\":" + nwiQuote(who));
 		out.append(",\"shown\":" + nwiQuote(nwiShown(who)));
-		out.append(",\"item\":" + nwiQuote(nwiItemName(what)));
+		out.append(",\"item\":"
+			+ nwiQuote(nwiPrizeNameOf(got.won[who.to_lower_case()])));
+		// THE WHOLE ROW, as it always was -- the page reads the state off the
+		// front of it. It carries the reason a send failed now, which is the
+		// thing the host could not see: see nwiSentRow() and sentWhy() in
+		// nwi_common.js.
 		out.append(",\"sent\":" + nwiQuote(nwiPrizeStateIn(rows, who)));
 		// `wKey` and `cKey` rather than `key` twice. Whether ASH scopes a
 		// declaration to a foreach body is not something this file has

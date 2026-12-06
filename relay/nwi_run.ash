@@ -445,6 +445,17 @@ nwi_move nwiShelfRead() {
 	}
 	out.ok = true;
 	out.note = got.items + " prizes on shelf " + got.shelf;
+	// SAID NOW, NOT BY A SEND BUTTON AT THE END OF THE EVENING. A prize
+	// KoLmafia cannot see in its own copy of the Display Case is the one that
+	// will not send, and the host is standing at the case right now. It is a
+	// warning rather than a refusal: nwiSendPrize() asks KoL for the item
+	// anyway, and KoL is the one that knows. See nwiShelfUnseen().
+	if (got.unseen > 0) {
+		out.why = got.unseen + " of them " + nwiPlural(got.unseen, "is", "are")
+			+ " not in KoLmafia's copy of your Display Case -- it only looks"
+			+ " once a session. They will still be asked for when they are"
+			+ " won, but if a prize will not send, this is why.";
+	}
 
 	// Anybody who sent a pick before the shelf was up gets it read now.
 	nwi_rematch caught = nwiRematch();
@@ -844,9 +855,9 @@ nwi_move nwiWinners() {
 	string list = "";
 	foreach i, who in got.winners {
 		if (said contains nwiAnnouncedKey("w", who)) continue;
-		item what = got.won[who.to_lower_case()].to_item();
 		if (list != "") list = list + ", ";
-		list = list + nwiShown(who) + " (" + nwiItemName(what) + ")";
+		list = list + nwiShown(who) + " ("
+			+ nwiPrizeNameOf(got.won[who.to_lower_case()]) + ")";
 	}
 	// NOTHING LEFT TO READ OUT IS NOT A REFUSAL. Every winner ticked means the
 	// host has already said all of it, and what remains of this move is the
@@ -889,7 +900,7 @@ nwi_move nwiWinners() {
 			already = already + 1;
 			continue;
 		}
-		nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()].to_item());
+		nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()]);
 		if (sent.ok) {
 			gone = gone + 1;
 			continue;
@@ -921,7 +932,7 @@ nwi_move nwiSendOne(string player) {
 		out.why = player + " did not win anything";
 		return out;
 	}
-	nwi_sent sent = nwiSendPrize(player, got.won[key].to_item());
+	nwi_sent sent = nwiSendPrize(player, got.won[key]);
 	out.ok = sent.ok;
 	out.why = sent.why;
 	out.note = sent.ok ? ("sent " + sent.what + " to " + player) : "";
@@ -1100,7 +1111,7 @@ nwi_move nwiCompleteStep() {
 	foreach i, who in got.winners {
 		if (!(said contains nwiAnnouncedKey("w", who))) continue;
 		if (nwiPrizeSent(who)) continue;
-		nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()].to_item());
+		nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()]);
 		if (sent.ok) {
 			paid = paid + 1;
 			continue;
@@ -1121,11 +1132,11 @@ nwi_move nwiCompleteStep() {
 	string graf = "";
 	if (step.kind == "loser") {
 		graf = nwiFill(nwiFill(nwiSayLoser(),
-			"item", nwiItemName(step.what.to_int().to_item())),
+			"item", nwiPrizeNameOf(step.what.to_int())),
 			"names", nwiShownJoined(got.pickedBy[step.what]));
 	} else if (step.kind == "winner") {
 		graf = nwiFill(nwiFill(nwiSayWinner(),
-			"item", nwiItemName(got.won[step.what.to_lower_case()].to_item())),
+			"item", nwiPrizeNameOf(got.won[step.what.to_lower_case()])),
 			"name", nwiShown(step.what));
 	} else if (step.kind == "thanks") {
 		graf = nwiSayThanks();
