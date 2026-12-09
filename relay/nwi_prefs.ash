@@ -576,6 +576,87 @@ string nwiSayWinners() {
 	return nwiPref("nwiSayWinners", "WANTED POSTERS (winners): <names>");
 }
 
+// ONE WINNER'S PIECE OF THAT LINE, which used to be built in nwi_run.ash as
+// `nwiShown(who) + " (" + prize + ")"` and is a setting now for one reason: a
+// bonus has to be revealed in BOTH announcements (COwliCK, 2026-12-09, asked
+// for both), and the bulk line is the one that had no template to put it in.
+//
+// <shown> is the name the host calls them, <item> the prize. Joined with ", "
+// into <names> above.
+string nwiSayWinnersEach() {
+	return nwiPref("nwiSayWinnersEach", "<shown> (<item>)");
+}
+
+// THE SAME PIECE WHEN THE PRIZE CARRIES A BONUS. <bonus> is the extra items,
+// named -- a bonus is meant to be heard about, which is the whole difference
+// between it and a mystery.
+string nwiSayWinnersEachBonus() {
+	return nwiPref("nwiSayWinnersEachBonus", "<shown> (<item> + <bonus>)");
+}
+
+// --- What the prize shelf says a prize is ---------------------------------------
+//
+// THE TWO KINDS OF PRIZE THAT ARE NOT WHAT THEY LOOK LIKE, as the !shelf kmail
+// puts them. COwliCK's words, 2026-12-09, deliberate capitals and all -- and
+// settings like every other line in this script, so a host who wants to shout
+// it differently can.
+//
+// <item> is the prize's name as the rest of the list has it, count and all.
+
+// A prize whose token is a stand-in for something nobody is told about.
+// NOTHING ELSE MAY APPEAR HERE: the whole point of a mystery is that the
+// !shelf kmail, the roster and both announcements all name the token and only
+// the token. The reveal is in the kmail the winner opens.
+string nwiSayShelfMystery() {
+	return nwiPref("nwiSayShelfMystery", "<item> -- MyStErY GiFt");
+}
+
+// A prize that comes with more. <bonus> is the extra items, named, because
+// players are meant to know what they are picking for.
+string nwiSayShelfBonus() {
+	return nwiPref("nwiSayShelfBonus", "<item> -- BoNuS PrIzE: <bonus>");
+}
+
+// --- And what the room is told, when the picks open -----------------------------
+//
+// THE SAME TWO FACTS, SAID OUT LOUD. The !shelf kmail only reaches whoever
+// asks for it, and a mystery or a bonus is a reason to pick a prize -- so it
+// has to be in the channel, where everybody about to choose is looking.
+// COwliCK, 2026-12-09: "can we have the announce describe the bonus boxes and
+// mystery boxes just after the !shelf announce is made?"
+//
+// ONE LINE FOR ALL THE MYSTERIES AND ONE LINE EACH FOR THE BONUSES, which is
+// not an inconsistency: a mystery has nothing to say about itself beyond being
+// one, so forty of them would be forty copies of the same sentence, while a
+// bonus names different items every time.
+//
+// <count> is how many there are, <items> their names joined with "&", and
+// <item>/<bonus> on the bonus line are the prize and what comes with it.
+
+// Two settings and not one, because "1 MyStErY PrIzEs" and "<item> are mystery
+// prizes" are the shape of wrongness nobody notices until it is in a channel.
+// The split is the same one nwiSayConfirmed/nwiSayConfirmedNick makes: a
+// separate line for a separate case, rather than a token the host has to get
+// the grammar of right.
+string nwiSayMysteries() {
+	return nwiPref("nwiSayMysteries",
+		"Tonight we have <count> MyStErY PrIzEs! <items> are mystery prizes."
+		+ " If you win you'll be sent a surprise!");
+}
+
+string nwiSayMysteryOne() {
+	return nwiPref("nwiSayMysteryOne",
+		"Tonight we have a MyStErY PrIzE! <items> is a mystery prize."
+		+ " If you win you'll be sent a surprise!");
+}
+
+// NAMED, unlike a mystery, for the reason nwiSayShelfBonus() names it: this is
+// the one of the two that is meant to be picked for.
+string nwiSayBonusPrize() {
+	return nwiPref("nwiSayBonusPrize",
+		"<item> is a BoNuS PrIzE. If you win you'll also receive: <bonus>");
+}
+
 // --- The scripted finish --------------------------------------------------------
 //
 // THE LINES THE RUN SAYS, one every nwiCompleteGapSeconds(): every prize
@@ -605,6 +686,13 @@ string nwiSayWinner() {
 	return nwiPref("nwiSayWinner", "<item> <name>");
 }
 
+// THE SAME LINE WHEN THE PRIZE CARRIES A BONUS, with the extras named in it.
+// A mystery has no form of this on purpose: it announces as its token through
+// nwiSayWinner() like anything else, and that is what keeps it a mystery.
+string nwiSayWinnerBonus() {
+	return nwiPref("nwiSayWinnerBonus", "<item> (with <bonus>) <name>");
+}
+
 // The last thing said, and the only line in the game that is addressed to
 // everybody rather than about somebody.
 string nwiSayThanks() {
@@ -613,8 +701,19 @@ string nwiSayThanks() {
 
 // --- What it says in a PM --------------------------------------------------
 
+// NAMED, because by the time this line is the right one the script knows what
+// to call them -- either they set a nickname or !nick is off and their KoL name
+// is all there is. COwliCK, 2026-12-09: "when confirming a new player who has a
+// saved nickname, please say: Confirmed, <nickname> instead of just
+// Confirmed". A one-word answer to a stranger reads like a receipt; the same
+// word with their name on it reads like somebody saw them.
+//
+// <shown> is nwiShown(): the nickname where there is one, the KoL name where
+// there is not -- the same token every other line uses for the same thing, so
+// a host who rewords this one does not have to know which of the two they are
+// going to get.
 string nwiSayConfirmed() {
-	return nwiPref("nwiSayConfirmed", "Confirmed");
+	return nwiPref("nwiSayConfirmed", "Confirmed, <shown>");
 }
 
 // AND THE SAME THING WITH AN OFFER ON IT, for somebody who has no nickname yet.

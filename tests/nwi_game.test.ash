@@ -354,6 +354,71 @@ void main() {
 	nwiWrite("shelf:" + nwiShelfGeneration() + ":" + $item[cocoa of youth].to_int(), "1");
 	check("the shelf is still five prizes", count(nwiShelf()), 5);
 
+	// --- Mystery and bonus prizes, and what may not be saved -------------------
+	//
+	// nwi_extra.ash holds the rule and tests/nwi_extra.test.ash pins it with no
+	// game in the way; this is the half that needs one -- that the move
+	// ENFORCES the rule, that a refused move leaves the record exactly as it
+	// was, and that the row reaches nwiOwed() by way of the record rather than
+	// by way of the variable the move happened to be holding.
+	int secret = $item[cocoa of youth].to_int();
+	int extra = $item[soda water].to_int();
+
+	// A MYSTERY WITH NOTHING TO SEND IS A PRIZE OF NOTHING. Refused rather
+	// than warned about, because a warning is a state the record can reach,
+	// and then every reader after it has to cope with a mystery that cannot
+	// be fulfilled.
+	check("a mystery with nothing in it is refused",
+		nwiSetExtra(to_string(secret), "mystery").ok, false);
+	check("and the prize is still ordinary",
+		nwiOwed(nwiRead(), secret).mystery, false);
+	check("an empty bonus is refused too",
+		nwiSetExtra(to_string(secret), "bonus").ok, false);
+
+	check("a mystery with a replacement is saved",
+		nwiSetExtra(to_string(secret), "mystery|" + extra + ",2").ok, true);
+	check("and the record says so", nwiOwed(nwiRead(), secret).mystery, true);
+	// THE TOKEN IS NOT IN THE LIST: the winner is sent the replacement
+	// instead, and the cocoa stays in the Display Case.
+	check("the token is not what goes", nwiPartsRow(nwiOwed(nwiRead(), secret).items),
+		extra + ",2");
+
+	// CLEARING THE LAST REPLACEMENT IS THE SAME REFUSAL, and the saved row
+	// has to still be there afterwards -- this is the case a console that
+	// reverted its control but not its state would get wrong.
+	check("clearing the last replacement is refused",
+		nwiSetExtra(to_string(secret), "mystery").ok, false);
+	check("and the saved mystery stands", nwiOwed(nwiRead(), secret).mystery, true);
+
+	// KoL WILL NOT ATTACH IT. The suggestion list does not offer an
+	// ungiftable item, so the only way to name one is to type it, and this is
+	// where that is answered -- by name, for the reason nwiUnmailable names
+	// rather than counts.
+	nwi_move cannot = nwiSetExtra(to_string(secret),
+		"bonus|" + $item[turtle pheromones].to_int() + ",1");
+	check("an extra KoL will not mail is refused", cannot.ok, false);
+	check("and it is named", cannot.why.contains_text("turtle pheromones"),
+		true);
+	check("and the mystery is still what was saved", nwiOwed(nwiRead(), secret).mystery,
+		true);
+
+	// A PRIZE THAT IS NOT ON THE SHELF is not a prize. Typing an id by hand
+	// is the only way to reach this, and a row nobody can win is a row
+	// nobody would ever find again.
+	check("an item that is not on the shelf is refused",
+		nwiSetExtra(to_string($item[seal-clubbing club].to_int()),
+			"bonus|" + extra + ",1").ok, false);
+
+	// BACK TO NORMAL IS A ROW LIKE ANY OTHER. The record is append-only, so
+	// this is a later line rather than a deletion -- and it must be allowed
+	// to carry no items, which is the one case the refusal above must not
+	// catch.
+	check("a prize goes back to ordinary", nwiSetExtra(to_string(secret), "normal").ok,
+		true);
+	check("and is ordinary again", nwiOwed(nwiRead(), secret).mystery, false);
+	check("and is itself once more", nwiPartsRow(nwiOwed(nwiRead(), secret).items),
+		secret + ",1");
+
 	nwi_rematch caught = nwiRematch();
 	check("the held pick is read now", caught.matched, 1);
 	check("and lands where it should", picked("nwiPlayerLadle"), "cocoa of youth");

@@ -667,3 +667,71 @@ button.nwi-quiet {
 .nwi-hfill.many { background: #d4a0a0; }
 .nwi-hfill.none { background: #d8d8d8; }
 .nwi-hn { color: #444; font-size: 11px; width: 2.5em; }
+
+/* --- What a prize really is ------------------------------------------------
+ *
+ * The shelf's third column and the boxes it opens: a mystery's replacement, or
+ * the items a bonus comes with. See nwi_extra.ash for what they write.
+ */
+
+/* Narrow and on the right, because the thing the host is scanning down is the
+ * prize names on the left. */
+.nwi-kind {
+	width: 6.5em;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.nwi-kind-pick {
+	font-size: 12px;
+	max-width: 100%;
+}
+
+/* A <tr> holding the editor under the prize it belongs to.
+ *
+ * THE RULE IS SPELT OUT rather than left to the `hidden` attribute alone. The
+ * UA sheet's `[hidden] { display: none }` wins over a bare `tr` selector, but
+ * this page loads after KoL's own stylesheet and a `display: table-row` from
+ * anywhere with more specificity would turn a hidden editor back on. The
+ * editor is built for every row and shown rather than drawn -- see drawShelf()
+ * for why it cannot be drawn on demand -- so every closed one on the shelf
+ * depends on this. */
+.nwi-extra-under[hidden] {
+	display: none;
+}
+
+.nwi-extra {
+	padding: 2px 0 4px 10px;
+	border-left: 3px solid #cfd8e6;
+}
+
+.nwi-extra-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 3px;
+}
+
+/* Two characters and a bit. A bonus is one item or three, not thirty, and a
+ * wide box here would read as somewhere to type a price. */
+.nwi-extra-qty {
+	width: 3em;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.nwi-extra-plus {
+	display: flex;
+}
+
+/* Square, and the size of the boxes beside it: this is read on an iPad, where
+ * a 13px glyph is not a target. */
+.nwi-plus {
+	min-width: 2em;
+	font-weight: bold;
+	line-height: 1;
+}
+
+.nwi-extra-note {
+	margin: 2px 0 0;
+}
