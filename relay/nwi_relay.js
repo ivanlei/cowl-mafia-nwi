@@ -186,6 +186,23 @@
 		return ANNOUNCEABLE.indexOf(phase) !== -1;
 	}
 
+	// WHAT A PRIZE CAN BE SET UP AS, and the order the shelf offers them in.
+	// Normal first and first in the list, because it is what every prize is
+	// until the host says otherwise. The words must be the ones nwi_extra.ash
+	// reads -- NWI_NORMAL, NWI_MYSTERY, NWI_BONUS -- and tests/nwi_relay.test.js
+	// pins them, for the reason ANNOUNCEABLE above is pinned: a control that
+	// sends a word the server does not know is a control that does nothing and
+	// says nothing.
+	//
+	// Up here with the other row constants rather than beside drawShelf(),
+	// because the export hatch below runs before the drawing half of this file
+	// and a `var` -- unlike a function -- is not hoisted with a value.
+	var KINDS = [
+		['normal', 'Normal'],
+		['mystery', 'Mystery'],
+		['bonus', 'Bonus']
+	];
+
 	// --- What the section bars say ------------------------------------------
 	//
 	// A BAR CARRIES A NAME AND NOTHING ELSE. KoL never puts subtext in a
@@ -403,6 +420,7 @@
 			countdown: countdown, warningLabel: warningLabel, nextIn: nextIn,
 			CHANNELS: CHANNELS, typingIn: typingIn, pressNow: pressNow,
 			toSay: toSay, notYetHeld: notYetHeld,
+			KINDS: KINDS, extraRow: extraRow,
 			PLAY_IN_PREF: PLAY_IN_PREF };
 	}
 	if (typeof document === 'undefined') return;
@@ -1041,12 +1059,6 @@
 		return { node: wrap, render: render };
 	}
 
-	var KINDS = [
-		['normal', 'Normal'],
-		['mystery', 'Mystery'],
-		['bonus', 'Bonus']
-	];
-
 	function drawShelf(into, s) {
 		var body = box(into, TITLES.shelf);
 		// The shelf's name is KoL's own, not ours, so it is not ours to put in
@@ -1078,9 +1090,10 @@
 		// prizes that cannot be refused at the moment it is set, and has to be
 		// said out loud instead. See nwiExtraPromised().
 		(s.owing || []).forEach(function (o) {
-			note(body, o.name + ': ' + countWord(o.promised, 'promised')
-				+ ' across the shelf, ' + o.have + ' in your inventory.',
-				'nwi-warnline');
+			// NOT countWord(): "3 promiseds" is what pluralising the wrong
+			// word in that sentence gets you, and it was on the page.
+			note(body, o.name + ': ' + o.promised + ' promised across the'
+				+ ' shelf, ' + o.have + ' in your inventory.', 'nwi-warnline');
 		});
 
 		// THE COUNT AGAINST THE PLAYERS, said out loud. A shelf shorter than

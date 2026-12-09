@@ -187,6 +187,45 @@ void main() {
 	checkSame("and one it does not is named by its id",
 		nwiPrizeNameOf(999999), "item #999999");
 
+	// --- What actually went, beside what was won -------------------------------
+	//
+	// `sent:` RECORDS THE PRIZE AND `gave:` RECORDS THE ATTACHMENTS, and for
+	// an ordinary prize they say the same thing twice. They stop agreeing
+	// where mystery prizes live: a mystery's `sent:` row names the TOKEN --
+	// what the winner picked, and what pairs with the `shelf:` row saying how
+	// many were offered -- and the token is the one item that did not go.
+	//
+	// So the two rows are read apart, and `sent:` keeps the shape every reader
+	// written before today expects. The checks above this pin that shape; these
+	// pin the second half.
+	string [string] rows;
+	rows["gave:tenon"] = "12404,1|" + $item[soda water].to_int() + ",2";
+	check("the record says how many things went",
+		count(nwiGaveIn(rows, "Tenon")), 2);
+	check("the first of them is the first that was attached",
+		nwiGaveIn(rows, "Tenon")[0].id, 12404);
+	check("and how many of it", nwiGaveIn(rows, "Tenon")[0].many, 1);
+
+	// KEYED LOWER-CASE, like every other row about a player: KoL hands a name
+	// back in whatever case the host typed it and the record has to find it.
+	check("a winner is found whatever case their name is in",
+		nwiGaveIn(rows, "TENON")[0].id, 12404);
+
+	// A WINNER WITH NO ROW GAVE NOTHING, which is every game played before
+	// today and every prize not yet sent -- read as empty rather than as a
+	// broken row.
+	check("a winner with no row of their own gave nothing",
+		count(nwiGaveIn(rows, "Spile")), 0);
+	string [string] noRows;
+	check("and neither did anybody in an empty record",
+		count(nwiGaveIn(noRows, "Tenon")), 0);
+
+	// AN ID THIS KoLmafia CANNOT RESOLVE SURVIVES HERE TOO. 12404 is the prize
+	// that was lost on 2026-12-06 for exactly that reason, which is why it is
+	// the id in the fixture above.
+	check("an id the build may not know is kept whole",
+		nwiGaveIn(rows, "Tenon")[0].id, 12404);
+
 	if (failures == 0) print("nwi_prizes: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
 }
