@@ -29,6 +29,10 @@ void main() {
 	// relay browser before anything of ours is applied.
 	out.append("<link rel='stylesheet' type='text/css' href='/images/styles.css'>\n");
 	out.append(nwiStyle("nwi_relay.css"));
+	// The suggestion box under a mystery's or a bonus's item field. Its own
+	// file rather than more of nwi_relay.css, because the control is a port of
+	// cowl-mafia-ar's and keeping it whole is what makes the two comparable.
+	out.append(nwiStyle("nwi_combo.css"));
 	out.append("<script type='text/javascript'>\n");
 	out.append("var nwiPwd = \"" + my_hash() + "\";\n");
 	out.append("var nwiWho = \"" + my_name() + "\";\n");
@@ -53,6 +57,11 @@ void main() {
 	// nwi_relay.js aliases root.nwiUI at load and throws without it; and both
 	// read nwiPwd, which the <script> above has already set.
 	out.append(nwiScript("nwi_common.js"));
+	// Before nwi_relay.js, which reads root.nwiCombo when it draws the shelf.
+	// A half-install leaves the item field a plain text box that still works
+	// -- you can type a name, and nothing is saved without an id -- which is
+	// the right way for a suggestion list to be missing.
+	out.append(nwiScript("nwi_combo.js"));
 	out.append(nwiScript("nwi_relay.js"));
 	out.append("</body></html>\n");
 	out.write();

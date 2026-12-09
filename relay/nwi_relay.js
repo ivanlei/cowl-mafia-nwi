@@ -488,16 +488,22 @@
 	// announcement queue, for the same reason.
 	//
 	// It gives up after ten seconds rather than retrying for ever, and says so.
-	function rowMove(what, arg, value, tries) {
+	//
+	// `then` RUNS BEFORE THE REPAINT, which is the whole reason it is here
+	// rather than after it: the only caller uses it to drop a working copy the
+	// server has now accepted, and dropping it after draw() would leave the
+	// page showing the copy for one more frame.
+	function rowMove(what, arg, value, tries, then) {
 		var left = tries === undefined ? 40 : tries;
 		if (moving) {
 			if (left <= 0) { setStatus('busy -- that change was not saved'); return; }
-			setTimeout(function () { rowMove(what, arg, value, left - 1); }, 250);
+			setTimeout(function () { rowMove(what, arg, value, left - 1, then); }, 250);
 			return;
 		}
 		moving = true;
 		ask(what, arg, value, function (answer) {
 			moving = false;
+			if (then) then(answer);
 			draw(answer);
 		});
 	}
@@ -845,6 +851,202 @@
 		table.appendChild(tr);
 	}
 
+	// --- What a prize really is -------------------------------------------------
+	//
+	// A prize on the shelf is one of three things, and the host says which:
+	//
+	//   normal   what it looks like.
+	//   mystery  a stand-in. Something else is sent, and nothing said in a
+	//            channel ever names it -- the reveal is in the kmail.
+	//   bonus    itself and more besides, named everywhere.
+	//
+	// See nwi_extra.ash for the record these write into.
+
+	// EVERY ITEM THE HOST HOLDS, fetched once rather than with the state.
+	// The state goes out every three seconds and this is a thousand-odd items;
+	// nothing needs it until a box is opened.
+	var heldItems = [];
+	var askedItems = false;
+
+	// THE HOST'S WORKING COPY of a row they are part-way through, by shelf
+	// item id.
+	//
+	// A mystery with nothing in it is refused by the server and has to be --
+	// "we shouldn't let a mystery without a replacement item be set/saved" --
+	// so the moment between picking Mystery and naming the first item is a
+	// state the record cannot hold. It lives here instead. Without it the
+	// three-second poll would redraw the row back to Normal while the host was
+	// still reaching for the box.
+	//
+	// An entry is dropped as soon as the server has accepted the row, so what
+	// is drawn afterwards is the record itself rather than a copy that could
+	// drift from it.
+	var editing = {};
+
+	function loadItems() {
+		if (askedItems) return;
+		askedItems = true;
+		ask('items', null, null, function (answer) {
+			if (!answer || !answer.ok || !answer.held) return;
+			heldItems = answer.held.sort(function (a, b) {
+				return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+			});
+		});
+	}
+
+	// The row as nwiExtraRow() spells it: the kind word, then one `id,count`
+	// an item. IDS AND NOT NAMES -- an item name can hold the comma that
+	// separates an entry's two halves. See nwi_combo.js.
+	function extraRow(kind, items) {
+		var parts = [kind];
+		items.forEach(function (it) {
+			parts.push(it.id + ',' + (it.many > 0 ? it.many : 1));
+		});
+		return parts.join('|');
+	}
+
+	function saveExtra(id, state) {
+		var named = [];
+		var unpicked = 0;
+		state.items.forEach(function (e) {
+			if (e.id) named.push(e);
+			else if (String(e.name || '').replace(/^\s+|\s+$/g, '')) unpicked++;
+		});
+		// A BOX HOLDING A NAME NOBODY PICKED IS NOT AN ENTRY YET. The combo
+		// stamps the id of whatever was taken off the list onto the box and
+		// typing clears it, so this is how a half-typed name is told from a
+		// chosen item -- and saving the rest of the row without it would
+		// quietly drop the one the host was in the middle of.
+		if (unpicked) return;
+		// Refused by the server anyway; not asking is how the host avoids
+		// reading a refusal every time they open a row.
+		if (state.kind !== 'normal' && !named.length) return;
+		rowMove('extra', String(id), extraRow(state.kind, named), undefined,
+			function (answer) {
+				if (answer && answer.did && answer.did.ok) delete editing[id];
+			});
+	}
+
+	// The boxes under a mystery or a bonus: one row an item, a quantity, and a
+	// + that adds another.
+	//
+	// BUILT HERE RATHER THAN CLONED, which is where this parts company with
+	// the Care Packages box it is modelled on. There the rows are written by
+	// ASH and the + clones the last one, so that there is one description of a
+	// row; here the whole shelf is drawn in JavaScript, so this function
+	// already IS the one description.
+	function extraEditor(id, state) {
+		var wrap = el('div', 'nwi-extra');
+		var rows = el('div', 'nwi-extra-rows');
+		var says = el('p', 'nwi-quiet nwi-extra-note');
+		wrap.appendChild(rows);
+		wrap.appendChild(says);
+
+		function itemRow(entry, i) {
+			var row = el('div', 'nwi-extra-row');
+
+			var qty = el('input', 'nwi-extra-qty');
+			qty.type = 'text';
+			qty.value = String(entry.many || 1);
+			qty.setAttribute('aria-label', 'how many');
+			// A QUANTITY ALONE SAVES NOTHING. Typing 3 into an empty row is
+			// halfway through naming an item, not a change to the prize.
+			qty.onchange = function () {
+				var n = parseInt(qty.value, 10);
+				entry.many = n > 0 ? n : 1;
+				qty.value = String(entry.many);
+				if (entry.id) saveExtra(id, state);
+			};
+			row.appendChild(qty);
+
+			var combo = el('div', 'nwi-combo');
+			var field = el('input', 'nwi-text');
+			field.placeholder = 'item you hold';
+			field.value = entry.name || '';
+			if (entry.id) field.setAttribute('data-id', String(entry.id));
+			combo.appendChild(field);
+			row.appendChild(combo);
+			if (root.nwiCombo) {
+				root.nwiCombo.attach(field, function () { return heldItems; });
+			}
+			field.onchange = function () {
+				var picked = field.getAttribute('data-id');
+				entry.name = field.value;
+				entry.id = picked ? parseInt(picked, 10) : 0;
+				// AN EMPTIED BOX TAKES THE ROW OUT, which is how one is
+				// deleted -- the same rule the Care Packages box keeps, and
+				// the only one that needs no second button per row.
+				if (!String(field.value).replace(/^\s+|\s+$/g, '')) {
+					state.items.splice(i, 1);
+					render();
+				}
+				saveExtra(id, state);
+			};
+			return row;
+		}
+
+		function plusRow() {
+			var row = el('div', 'nwi-extra-plus');
+			var plus = el('button', 'nwi-btn nwi-plus', '+');
+			plus.type = 'button';
+			plus.title = 'Add another item';
+			plus.setAttribute('aria-label', 'add another item');
+			plus.onclick = function (event) {
+				event.preventDefault();
+				state.items.push({ id: 0, name: '', many: 1 });
+				render();
+				var boxes = rows.querySelectorAll('.nwi-text');
+				if (boxes.length) boxes[boxes.length - 1].focus();
+			};
+			row.appendChild(plus);
+			return row;
+		}
+
+		// WHAT IS STOPPING IT SAVING, said where the host is looking. An
+		// editor that silently writes nothing is the shape of bug this whole
+		// feature's refusal rule exists to avoid, so the one case the page can
+		// explain by itself is explained here.
+		function sayState() {
+			var unpicked = state.items.filter(function (e) {
+				return !e.id && String(e.name || '').replace(/^\s+|\s+$/g, '');
+			});
+			if (unpicked.length) {
+				says.textContent = 'Pick each item off the list — only'
+					+ ' something you hold can be sent.';
+				return;
+			}
+			if (!state.items.length) {
+				says.textContent = state.kind === 'mystery'
+					? 'Name what gets sent instead. Nothing is saved until you do.'
+					: 'Name what comes with it. Nothing is saved until you do.';
+				return;
+			}
+			says.textContent = state.kind === 'mystery'
+				? 'The winner is sent this instead, and nothing said in the'
+					+ ' channel names it.'
+				: 'The winner is sent this as well, and it is named when they'
+					+ ' are announced.';
+		}
+
+		function render() {
+			rows.textContent = '';
+			state.items.forEach(function (entry, i) {
+				rows.appendChild(itemRow(entry, i));
+			});
+			rows.appendChild(plusRow());
+			sayState();
+		}
+
+		render();
+		return { node: wrap, render: render };
+	}
+
+	var KINDS = [
+		['normal', 'Normal'],
+		['mystery', 'Mystery'],
+		['bonus', 'Bonus']
+	];
+
 	function drawShelf(into, s) {
 		var body = box(into, TITLES.shelf);
 		// The shelf's name is KoL's own, not ours, so it is not ours to put in
@@ -870,6 +1072,17 @@
 				+ ': ' + s.unmailable.join(', '), 'nwi-warnline');
 		}
 
+		// PROMISED MORE THAN IS HELD, counted across the whole shelf. The same
+		// bonus item on three prizes is three winners expecting it, and no one
+		// row is wrong -- so this is the one thing about mystery and bonus
+		// prizes that cannot be refused at the moment it is set, and has to be
+		// said out loud instead. See nwiExtraPromised().
+		(s.owing || []).forEach(function (o) {
+			note(body, o.name + ': ' + countWord(o.promised, 'promised')
+				+ ' across the shelf, ' + o.have + ' in your inventory.',
+				'nwi-warnline');
+		});
+
 		// THE COUNT AGAINST THE PLAYERS, said out loud. A shelf shorter than
 		// the roster is the host's decision to make and not a mistake, but it
 		// should be one they made rather than one they discover.
@@ -877,13 +1090,83 @@
 			note(body, countWord(s.players, 'player') + ', '
 				+ countWord(s.shelf.length, 'prize') + '.', 'nwi-warnline');
 		}
+
+		// A FINISHED GAME IS NOT SET UP ANY MORE. Everything has been sent, so
+		// a control offering to change what gets sent would do nothing -- and
+		// the one button this page will not draw is one that does nothing.
+		var mayEdit = s.phase !== 'done';
+		if (mayEdit) loadItems();
+
 		var table = el('table', 'nwi-table');
 		s.shelf.forEach(function (p) {
 			var tr = el('tr', p.who ? 'nwi-taken' : '');
 			tr.appendChild(el('td', 'nwi-name',
 				p.name + (p.count > 1 ? ' ×' + p.count : '')));
 			tr.appendChild(el('td', 'nwi-pick nwi-quiet', p.who || ''));
+
+			// WHAT THE HOST HAS SET IT UP AS: their working copy if one is
+			// open, otherwise what the record says.
+			var state = editing[p.id] || {
+				kind: p.kind || 'normal',
+				items: (p.extras || []).map(function (e) {
+					return { id: e.id, name: e.name, many: e.many };
+				})
+			};
+
+			if (!mayEdit) {
+				tr.appendChild(el('td', 'nwi-kind nwi-quiet',
+					state.kind === 'normal' ? '' : state.kind));
+				table.appendChild(tr);
+				return;
+			}
+
+			var cell = el('td', 'nwi-kind');
+			var pick = el('select', 'nwi-kind-pick');
+			pick.setAttribute('aria-label', p.name + ' — what kind of prize');
+			KINDS.forEach(function (pair) {
+				var opt = el('option', null, pair[1]);
+				opt.value = pair[0];
+				if (pair[0] === state.kind) opt.selected = true;
+				pick.appendChild(opt);
+			});
+			cell.appendChild(pick);
+			tr.appendChild(cell);
 			table.appendChild(tr);
+
+			// THE EDITOR IS BUILT EVEN WHEN IT IS HIDDEN, and shown rather
+			// than drawn. Opening it by repainting the page would mean calling
+			// draw() a second time on an answer it has already been given --
+			// and draw() hands that answer's lines to sayThem(), which posts
+			// them to the channel. Nothing on this page may be announced twice
+			// for the sake of showing a box.
+			var under = el('tr', 'nwi-extra-under');
+			var wide = el('td');
+			wide.colSpan = 3;
+			var editor = extraEditor(p.id, state);
+			wide.appendChild(editor.node);
+			under.appendChild(wide);
+			under.hidden = state.kind === 'normal';
+			table.appendChild(under);
+
+			pick.onchange = function () {
+				state.kind = pick.value;
+				if (state.kind === 'normal') {
+					// ALWAYS SAVABLE, so it goes at once. This is how a
+					// mystery is taken back off, and the record is append-only
+					// -- the undo is a later line saying `normal`.
+					delete editing[p.id];
+					under.hidden = true;
+					rowMove('extra', String(p.id), 'normal');
+					return;
+				}
+				// NOTHING IS WRITTEN YET. A mystery or a bonus with nothing in
+				// it is refused, so picking one opens the boxes and waits for
+				// the first item.
+				editing[p.id] = state;
+				loadItems();
+				editor.render();
+				under.hidden = false;
+			};
 		});
 		body.appendChild(table);
 	}
