@@ -43,12 +43,41 @@ them better than it does.
 **Works out the game.** Who won what, and — the half you need for the story —
 who collided with whom on which item.
 
+**Lets a prize be something other than what it looks like.** Once the shelf is
+read, every prize on it has a three-way beside it — **Normal**, **Mystery**,
+**Bonus** — and the last two open a box where you name items out of your
+inventory, with a `+` for another:
+
+- a **mystery** sends those items *instead of* the prize. The white elephant,
+  the plain box, the thing on the shelf that is a stand-in: it stays in your
+  Display Case, and nothing said in any channel ever names what was really in
+  it. `!shelf` marks it `MyStErY GiFt` and the winner finds out when the kmail
+  arrives.
+- a **bonus** sends those items *as well as* the prize — the other nine pieces
+  of the outfit behind the hat. This one is meant to be picked for, so `!shelf`
+  marks it `BoNuS PrIzE` and names what comes with it, and both winner
+  announcements say it out loud.
+
+Either can be set from the shelf stage until the game ends, and either goes
+back to an ordinary prize by picking **Normal**. **Losers are told nothing**:
+a prize nobody won stays a mystery for good.
+
+Two things the box will not let you save, because the record should never hold
+either: a mystery or a bonus with nothing named in it, and an item KoL will not
+attach to a kmail — which is also why the suggestions leave those out rather
+than offering one that can only fail.
+
 **Sends the prizes.** Reading the winners out sends every prize with it, so the
 announcement and the handing-out are one press — the list it sends to is the
 tally it just read aloud. It takes each item out of the Display Case first, and
 falls back to a gift box when the winner is in Hardcore or Ronin, which is most
 of them. A winner it could not send to keeps a button of their own, and pressing
 the announcement again picks up whatever is left: nothing is ever sent twice.
+A prize with a mystery or a bonus on it goes in **one kmail** with everything
+else it owes — except that KoL takes eleven attachments at a time, so a
+ten-piece outfit bonus arrives as two messages. Nothing is wrong when that
+happens, and it is better heard here than from a winner who thinks half of it
+went missing.
 
 **And a send that fails says why, on the row.** Every refusal is written into
 the winner's own record, so the reason is still there after the next repaint,
@@ -145,6 +174,10 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayShelfOffer` | said straight after the pick instruction, when `!shelf` is on: `PM me !shelf for a kmail with the prize shelf contents.` |
 | `nwiCompleteGapSeconds` | how far apart the scripted finish says its lines (default `30`). Its own number rather than `nwiSendGapSeconds`, which is the floor under everything: the reason to pace the finish is that a room is reading it. |
 | `nwiSayLoser`, `nwiSayWinner`, `nwiSayThanks` | the three lines that finish says — `<item>: <names>` for a prize nobody got, `<item> <name>` for a winner, and the thank-you. |
+| `nwiSayWinnerBonus` | the same per-winner line for a prize with a bonus on it, with `<bonus>` for what comes with it. A mystery uses `nwiSayWinner` like any other prize — that is the point of it. |
+| `nwiSayWinnersEach`, `nwiSayWinnersEachBonus` | one winner's piece of the bulk **Announce winners** line, without and with a bonus. `<shown>` is the nickname, `<item>` the prize, `<bonus>` what comes with it. |
+| `nwiSayShelfMystery`, `nwiSayShelfBonus` | how `!shelf` marks the two kinds — `MyStErY GiFt` and `BoNuS PrIzE: <bonus>` — in your words and your capitals. |
+| `nwiPrizeNoteMystery` | the note in a mystery winner's kmail, which is where the reveal lives: `Surprise! There was <items> inside your <prize>.` A bonus keeps `nwiPrizeNote`, since the announcement already said what was coming. |
 | `nwiSay…` | every line it says, in your words |
 
 ## Letting it finish
