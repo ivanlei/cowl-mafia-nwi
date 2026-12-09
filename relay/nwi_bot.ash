@@ -62,11 +62,12 @@ boolean nwiNickOffer(string player) {
 
 // WHAT A SIGNUP IS ANSWERED WITH, which is two lines rather than one.
 //
-// "Confirmed" is the whole of the right answer to somebody who already has a
-// nickname: there is nothing in it for them to decide. For everybody else the
-// signup is the one moment they are certain to read something from the host, so
-// it is where the offer belongs -- and that line names them, because it is a
-// sentence now and not a word.
+// "Confirmed, <shown>" is the whole of the right answer to somebody who already
+// has a nickname: there is nothing in it for them to decide, and the script
+// already knows what to call them. For everybody else the signup is the one
+// moment they are certain to read something from the host, so it is where the
+// offer of a nickname belongs -- and that line names them by the only name it
+// has, which is the one they PM'd from.
 //
 // ONLY WHILE THE COMMAND IS ON. With the tick clear !nick is not a command at
 // all -- the message falls through and is read as a signup or a pick (see
@@ -79,7 +80,8 @@ boolean nwiNickOffer(string player) {
 // thing a session-less test can call -- the split here buys one call to read
 // rather than a branch in the middle of nwiBotSignup().
 string nwiConfirmLine(string player) {
-	if (!nwiNickOffer(player)) return nwiSayConfirmed();
+	if (!nwiNickOffer(player))
+		return nwiFill(nwiSayConfirmed(), "shown", nwiShown(player));
 	return nwiFill(nwiFill(nwiSayConfirmedNick(), "name", player),
 		"command", nwiNickCommand());
 }

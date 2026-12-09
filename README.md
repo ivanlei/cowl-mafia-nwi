@@ -21,7 +21,8 @@ the same again at 25, 20, 15, 10 and 5 minutes and a final warning. Every line
 is a setting, so they are your words and not this script's.
 
 **Takes the signups.** Any PM while signups are open is somebody joining —
-there is no keyword to get wrong — and each one gets a `Confirmed` back.
+there is no keyword to get wrong — and each one gets a `Confirmed, <their
+name>` back, by the nickname where they have one.
 
 **Shows you what everybody wrote,** beside their name, with a tick that takes
 them off. That is the other half of having no keyword: a PM about a mall price
@@ -168,6 +169,7 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayNickSet` | the answer to `!nick <name>`. `<nickname>` is what was **stored**, not what was typed, so somebody who asked for something too long reads back what they actually got. |
 | `nwiSayNickCleared` | the answer to a bare `!nick`, which forgets the nickname — the same thing an empty box on the console does. |
 | `nwiSayNickTaken` | the answer to a nickname that is somebody's real name. A player may not take another player's KoL name or yours — a nickname is what you say out loud all evening, and one player answering to another's name is a prize read out to the wrong person. Their own name is theirs, and your own box on the console is not checked: you are the one reading the names out. |
+| `nwiSayConfirmed` | the answer to a signup from somebody the script already knows what to call: `Confirmed, <shown>`. `<shown>` is the nickname where they have one and their KoL name where they do not. |
 | `nwiSayConfirmedNick` | the answer to a signup from somebody who has no nickname yet, while `!nick` is on: `Confirmed, <name>. If you'd like me to call you by a nickname reply !nick YourNickName`. Somebody who already has one gets `nwiSayConfirmed` — there is nothing in it for them to decide. |
 | `nwiSayAdded`, `nwiSayAddedNick` | what a player you typed in is told before the picks open, with and without the nickname offer. `<channel>` is where the game is played, and its frequency when that is /talkie. |
 | `nwiSayAddedLate` | and what they are told once the picks are open, which is the shelf and a pick rather than where to listen. |

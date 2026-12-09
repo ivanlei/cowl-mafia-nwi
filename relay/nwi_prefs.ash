@@ -661,8 +661,19 @@ string nwiSayThanks() {
 
 // --- What it says in a PM --------------------------------------------------
 
+// NAMED, because by the time this line is the right one the script knows what
+// to call them -- either they set a nickname or !nick is off and their KoL name
+// is all there is. COwliCK, 2026-12-09: "when confirming a new player who has a
+// saved nickname, please say: Confirmed, <nickname> instead of just
+// Confirmed". A one-word answer to a stranger reads like a receipt; the same
+// word with their name on it reads like somebody saw them.
+//
+// <shown> is nwiShown(): the nickname where there is one, the KoL name where
+// there is not -- the same token every other line uses for the same thing, so
+// a host who rewords this one does not have to know which of the two they are
+// going to get.
 string nwiSayConfirmed() {
-	return nwiPref("nwiSayConfirmed", "Confirmed");
+	return nwiPref("nwiSayConfirmed", "Confirmed, <shown>");
 }
 
 // AND THE SAME THING WITH AN OFFER ON IT, for somebody who has no nickname yet.
