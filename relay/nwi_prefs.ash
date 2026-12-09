@@ -617,6 +617,46 @@ string nwiSayShelfBonus() {
 	return nwiPref("nwiSayShelfBonus", "<item> -- BoNuS PrIzE: <bonus>");
 }
 
+// --- And what the room is told, when the picks open -----------------------------
+//
+// THE SAME TWO FACTS, SAID OUT LOUD. The !shelf kmail only reaches whoever
+// asks for it, and a mystery or a bonus is a reason to pick a prize -- so it
+// has to be in the channel, where everybody about to choose is looking.
+// COwliCK, 2026-12-09: "can we have the announce describe the bonus boxes and
+// mystery boxes just after the !shelf announce is made?"
+//
+// ONE LINE FOR ALL THE MYSTERIES AND ONE LINE EACH FOR THE BONUSES, which is
+// not an inconsistency: a mystery has nothing to say about itself beyond being
+// one, so forty of them would be forty copies of the same sentence, while a
+// bonus names different items every time.
+//
+// <count> is how many there are, <items> their names joined with "&", and
+// <item>/<bonus> on the bonus line are the prize and what comes with it.
+
+// Two settings and not one, because "1 MyStErY PrIzEs" and "<item> are mystery
+// prizes" are the shape of wrongness nobody notices until it is in a channel.
+// The split is the same one nwiSayConfirmed/nwiSayConfirmedNick makes: a
+// separate line for a separate case, rather than a token the host has to get
+// the grammar of right.
+string nwiSayMysteries() {
+	return nwiPref("nwiSayMysteries",
+		"Tonight we have <count> MyStErY PrIzEs! <items> are mystery prizes."
+		+ " If you win you'll be sent a surprise!");
+}
+
+string nwiSayMysteryOne() {
+	return nwiPref("nwiSayMysteryOne",
+		"Tonight we have a MyStErY PrIzE! <items> is a mystery prize."
+		+ " If you win you'll be sent a surprise!");
+}
+
+// NAMED, unlike a mystery, for the reason nwiSayShelfBonus() names it: this is
+// the one of the two that is meant to be picked for.
+string nwiSayBonusPrize() {
+	return nwiPref("nwiSayBonusPrize",
+		"<item> is a BoNuS PrIzE. If you win you'll also receive: <bonus>");
+}
+
 // --- The scripted finish --------------------------------------------------------
 //
 // THE LINES THE RUN SAYS, one every nwiCompleteGapSeconds(): every prize

@@ -59,6 +59,16 @@ inventory, with a `+` for another:
   marks it `BoNuS PrIzE` and names what comes with it, and both winner
   announcements say it out loud.
 
+When the picks open, the channel is told what is on the shelf — one line for
+all the mysteries, then one for each bonus, straight after the `!shelf` offer:
+
+```
+Tonight we have 2 MyStErY PrIzEs! white elephant & plain brown wrapper are
+mystery prizes. If you win you'll be sent a surprise!
+hell's bells hat is a BoNuS PrIzE. If you win you'll also receive: hell's
+bells pants, hell's bells shoes
+```
+
 Either can be set from the shelf stage until the game ends, and either goes
 back to an ordinary prize by picking **Normal**. **Losers are told nothing**:
 a prize nobody won stays a mystery for good.
@@ -179,6 +189,8 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayWinnerBonus` | the same per-winner line for a prize with a bonus on it, with `<bonus>` for what comes with it. A mystery uses `nwiSayWinner` like any other prize — that is the point of it. |
 | `nwiSayWinnersEach`, `nwiSayWinnersEachBonus` | one winner's piece of the bulk **Announce winners** line, without and with a bonus. `<shown>` is the nickname, `<item>` the prize, `<bonus>` what comes with it. |
 | `nwiSayShelfMystery`, `nwiSayShelfBonus` | how `!shelf` marks the two kinds — `MyStErY GiFt` and `BoNuS PrIzE: <bonus>` — in your words and your capitals. |
+| `nwiSayMysteries`, `nwiSayMysteryOne` | the line that tells the channel how many mysteries are on the shelf, for several and for one. Two settings rather than a `<count>` you have to get the grammar of: `1 MyStErY PrIzEs` is the sort of thing nobody notices until it is in a channel. `<items>` is their names, joined `A`, `A & B`, `A, B, & C`. |
+| `nwiSayBonusPrize` | the line that tells the channel about one bonus prize, said once for each. `<item>` is the prize, `<bonus>` what comes with it. |
 | `nwiPrizeNoteMystery` | the note in a mystery winner's kmail, which is where the reveal lives: `Surprise! There was <items> inside your <prize>.` A bonus keeps `nwiPrizeNote`, since the announcement already said what was coming. |
 | `nwiSay…` | every line it says, in your words |
 

@@ -543,6 +543,22 @@ nwi_move nwiPicksOpen() {
 		nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
 			nwiFill(nwiSayShelfOffer(), "command", nwiShelfCommand())));
 	}
+	// AND WHICH PRIZES ARE NOT WHAT THEY LOOK LIKE, last of all. COwliCK,
+	// 2026-12-09: "can we have the announce describe the bonus boxes and
+	// mystery boxes just after the !shelf announce is made?"
+	//
+	// OUTSIDE THE nwiShelfCommandOn() TEST ABOVE, deliberately. The offer is
+	// conditional because it asks the room to send something that nothing
+	// would answer with the tick clear; these lines ask for nothing. A host
+	// who has turned !shelf off still wants the room to know there are
+	// surprises on the shelf -- that is the half of it the kmail cannot do.
+	//
+	// EACH ITS OWN MESSAGE, because a chat line has a length and a shelf can
+	// carry several bonuses; joining them would be one line that KoL truncates
+	// rather than several it delivers.
+	foreach i, line in nwiKindLines() {
+		nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), line));
+	}
 	out.ok = true;
 	return out;
 }

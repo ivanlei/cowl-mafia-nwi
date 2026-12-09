@@ -333,6 +333,83 @@ string nwiShelfListOf(nwi_prize [item] shelf, nwi_extra [int] extras, string sep
 	return out;
 }
 
+// --- And what the channel is told when the picks open ---------------------------
+//
+// THE SAME TWO FACTS AS THE !shelf LIST, said out loud to everybody rather
+// than kmailed to whoever asked. COwliCK, 2026-12-09: "can we have the
+// announce describe the bonus boxes and mystery boxes just after the !shelf
+// announce is made?" -- which is where nwiOpenPicks() puts them.
+//
+// ONE LINE FOR ALL THE MYSTERIES, THEN ONE EACH FOR THE BONUSES, in shelf
+// order, so the bonus lines and the !shelf list read in the same order as each
+// other and as the Display Case the players are standing at.
+//
+// A MYSTERY NAMES ITS TOKEN AND NOTHING ELSE here too. This is the loudest
+// place in the game and the easiest one to leak a surprise from, so what it
+// reads is nwiItemName() of the shelf item -- nwiExtraList() is never called
+// on a mystery anywhere on this path.
+//
+// NOTHING AT ALL WHEN THERE IS NOTHING TO SAY: a shelf with no mystery and no
+// bonus on it gets no lines, and a game played the way every game before today
+// was played says exactly what it used to.
+
+// "A", "A & B", "A, B, & C" -- the host's own format, from 2026-12-09:
+// "<itemA>(, <itemB>, & <itemC>)". Two items join with "&" alone, since "A, &
+// B" is not a thing anybody writes.
+//
+// HERE AND NOT BESIDE nwiJoinAnd(), which does the same job with the word
+// "and": that one lives in nwi_run.ash, which imports this file rather than
+// the other way about, so it cannot be reached from here.
+string nwiJoinAmp(string [int] names) {
+	int n = count(names);
+	if (n == 0) return "";
+	if (n == 1) return names[0];
+	if (n == 2) return names[0] + " & " + names[1];
+	string out = "";
+	int i = 0;
+	foreach j, name in names {
+		if (i == 0) out = name;
+		else if (i == n - 1) out = out + ", & " + name;
+		else out = out + ", " + name;
+		i = i + 1;
+	}
+	return out;
+}
+
+string [int] nwiKindLinesOf(nwi_prize [item] shelf, nwi_extra [int] extras) {
+	string [int] out;
+	if (count(extras) == 0) return out;
+
+	string [int] mysteries;
+	string [int] bonuses;
+	foreach what, prize in shelf {
+		int id = what.to_int();
+		if (!(extras contains id)) continue;
+		nwi_extra e = extras[id];
+		if (e.kind == NWI_MYSTERY) {
+			mysteries[count(mysteries)] = nwiItemName(what);
+		} else if (e.kind == NWI_BONUS) {
+			bonuses[count(bonuses)] = nwiFill(
+				nwiFill(nwiSayBonusPrize(), "item", nwiItemName(what)),
+				"bonus", nwiExtraList(e));
+		}
+	}
+
+	// THE COUNT IS OF PRIZES AND NOT OF COPIES. A shelf holding two of the
+	// same white elephant is one mystery -- only one person can win a prize,
+	// since two picking it is a collision and nobody gets it -- so the number
+	// the room hears is the number of surprises there are to win.
+	if (count(mysteries) == 1) {
+		out[count(out)] = nwiFill(nwiSayMysteryOne(), "items", mysteries[0]);
+	} else if (count(mysteries) > 1) {
+		out[count(out)] = nwiFill(
+			nwiFill(nwiSayMysteries(), "count", count(mysteries).to_string()),
+			"items", nwiJoinAmp(mysteries));
+	}
+	foreach i, line in bonuses out[count(out)] = line;
+	return out;
+}
+
 // NO EXTRAS IS STILL A SHELF. `nwi testpick` and a half-written test have a
 // prize map and no game to read rows out of, and the plain list is what they
 // want -- so the extras-free form stays, rather than every caller building an
@@ -353,6 +430,16 @@ string nwiShelfList(string [string] rows) {
 
 string nwiShelfList() {
 	return nwiShelfList(nwiRead());
+}
+
+// The same pair for the announcement lines: the decision takes data and is
+// testable without a game, the convenience reads the record.
+string [int] nwiKindLines(string [string] rows) {
+	return nwiKindLinesOf(nwiShelf(rows), nwiExtras(rows));
+}
+
+string [int] nwiKindLines() {
+	return nwiKindLines(nwiRead());
 }
 
 // --- The fetch ---------------------------------------------------------------
