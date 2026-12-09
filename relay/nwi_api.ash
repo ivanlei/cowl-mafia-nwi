@@ -191,6 +191,10 @@ void nwiStateJson(buffer out) {
 	}
 	out.append("]");
 
+	// WHAT THE HOST HAS SET EACH PRIZE UP AS, so the shelf row can draw its
+	// control already holding the answer. Read once for the whole list.
+	nwi_extra [int] extras = nwiExtras(rows);
+
 	out.append(",\"shelf\":[");
 	first = true;
 	foreach what, prize in shelf {
@@ -198,9 +202,46 @@ void nwiStateJson(buffer out) {
 		first = false;
 		string id = what.to_int().to_string();
 		out.append("{\"name\":" + nwiQuote(nwiItemName(what)));
+		// THE ID AS WELL AS THE NAME. The row's control hands it straight back
+		// as `do=extra&arg=`, and a prize addressed by name would have to be
+		// matched again at the other end -- the same reason a winner's row
+		// carries KoL's name beside the one the host reads.
+		out.append(",\"id\":" + what.to_int());
 		out.append(",\"count\":" + prize.count);
 		out.append(",\"who\":" + nwiQuote(got.pickedBy contains id ? got.pickedBy[id] : ""));
-		out.append("}");
+		int prizeId = what.to_int();
+		string kind = (extras contains prizeId) ? extras[prizeId].kind : "normal";
+		out.append(",\"kind\":" + nwiQuote(kind));
+		out.append(",\"extras\":[");
+		boolean firstExtra = true;
+		if (extras contains prizeId) {
+			foreach n, part in extras[prizeId].items {
+				nwiComma(out, firstExtra);
+				firstExtra = false;
+				out.append("{\"id\":" + part.id);
+				out.append(",\"name\":" + nwiQuote(nwiPrizeNameOf(part.id)));
+				out.append(",\"many\":" + part.many + "}");
+			}
+		}
+		out.append("]}");
+	}
+	out.append("]");
+
+	// PROMISED ACROSS THE WHOLE SHELF AGAINST WHAT IS HELD, which is the one
+	// thing about mystery and bonus prizes that cannot be refused one row at a
+	// time: the same bonus item on three prizes is three winners expecting it.
+	// See nwiExtraPromised() in nwi_shelf.ash.
+	out.append(",\"owing\":[");
+	boolean firstOwed = true;
+	foreach owedId, promised in nwiExtraPromised(shelf, extras) {
+		item owedWhat = owedId.to_item();
+		int held = owedWhat == $item[none] ? 0 : item_amount(owedWhat);
+		if (held >= promised) continue;
+		nwiComma(out, firstOwed);
+		firstOwed = false;
+		out.append("{\"name\":" + nwiQuote(nwiPrizeNameOf(owedId)));
+		out.append(",\"promised\":" + promised);
+		out.append(",\"have\":" + held + "}");
 	}
 	out.append("]");
 
@@ -304,6 +345,42 @@ void nwiMoveJson(buffer out, nwi_move move) {
 	out.append("]}");
 }
 
+// WHAT THE HOST HOLDS, for the box that names a mystery's replacement or a
+// bonus's extras.
+//
+// THE INVENTORY AND NOWHERE ELSE. COwliCK, 2026-12-09, asked for exactly that
+// -- not the closet, not the Display Case -- and it is also what keeps the
+// send simple: an extra is in the inventory when the prize goes out or it is
+// not, with nothing to take out of anywhere first.
+//
+// UNGIFTABLE ITEMS ARE LISTED AND FLAGGED RATHER THAN DROPPED HERE, which
+// looks like the wrong way round. The page does not offer them -- "can we
+// filter this out of the drop downs since it will just cause problems to
+// suggest it" (COwliCK, 2026-12-09) -- but it has to know they exist, so that
+// typing the name of something the host can see in their own inventory is
+// answered with "KoL will not mail that" instead of "nothing you hold
+// matches". ar_care_items.ash learned that distinction the expensive way, on
+// a Display Case where 262 of 879 things could not be gifted.
+//
+// NOT PART OF THE STATE. The state goes out every three seconds and this is a
+// thousand-odd items; it is asked for once, when the shelf first draws.
+string nwiItemsJSON() {
+	buffer out;
+	out.append("{\"ok\":true,\"held\":[");
+	boolean first = true;
+	foreach it, n in get_inventory() {
+		if (n < 1) continue;
+		nwiComma(out, first);
+		first = false;
+		out.append("{\"id\":" + it.to_int());
+		out.append(",\"name\":" + nwiQuote(nwiItemName(it)));
+		out.append(",\"have\":" + n);
+		out.append(",\"gift\":" + (it.is_giftable() ? "true" : "false") + "}");
+	}
+	out.append("]}");
+	return out.to_string();
+}
+
 void nwiRefuse(string why) {
 	buffer out;
 	out.append("{\"ok\":false,\"error\":" + nwiQuote(why) + "}");
@@ -329,6 +406,15 @@ void main() {
 	// with everything else. It is the host's own history.
 	if (what == "history") {
 		write(nwiHistoryJSON());
+		return;
+	}
+
+	// THE SUGGESTION LIST FOR A MYSTERY OR A BONUS, and it rides with nothing
+	// for the reason history does: the state goes out every three seconds and
+	// this is a thousand-odd items. Asked for once, when the shelf first
+	// draws, and not again.
+	if (what == "items") {
+		write(nwiItemsJSON());
 		return;
 	}
 	boolean moved = false;
@@ -389,6 +475,13 @@ void main() {
 	// key that row was handed in the state, `value` what the box now reads.
 	case "announced":
 		move = nwiMarkAnnounced(form_field("arg"), form_field("value") == "true");
+		moved = true;
+		break;
+	// What a prize really is: `arg` the shelf item's id, `value` the row.
+	// Refused rather than saved when it is a mystery or a bonus with nothing
+	// in it -- see nwiSetExtra() and nwiExtraRefusal().
+	case "extra":
+		move = nwiSetExtra(form_field("arg"), form_field("value"));
 		moved = true;
 		break;
 	case "tally": move = nwiTallyUp(); moved = true; break;

@@ -25,6 +25,7 @@
 // back. Without it a prize taken off the shelf would stay pickable for ever.
 
 import <nwi_game.ash>
+import <nwi_extra.ash>
 
 // `</tr><tr...><td>NAME (COUNT)</td> ... javascript:addform(ITEMID, SHELF,`
 // -- one row of the case. The count is optional: KoL writes it only when there
@@ -212,17 +213,69 @@ nwi_prize [item] nwiShelf() {
 //
 // Named rather than counted, because the host has to go and find them in the
 // Display Case.
-string [int] nwiUnmailable(string [string] rows) {
+// A MYSTERY'S TOKEN IS EXEMPT, and it is the only exemption.
+//
+// The white elephant on the shelf is never mailed and never taken out of the
+// case -- the winner gets the replacement instead -- so whether KoL would
+// attach it is not a question anybody has to answer. That is what makes an
+// untradeable stand-in a perfectly good mystery box, which it should be: the
+// whole point of a token is that it is not the prize.
+//
+// The replacements are not checked here. They cannot be ungiftable, because
+// nwiExtraRefusal() will not let one be saved and the suggestion list does not
+// offer one -- and if a hand-edited record somehow held one, the sentence this
+// list produces ("take these out of the Display Case") would be wrong anyway:
+// extras come from the inventory. nwiSendPrizeOwed() catches that case where
+// it belongs, on the winner's row, with the reason on it.
+string [int] nwiUnmailableOf(nwi_prize [item] shelf, nwi_extra [int] extras) {
 	string [int] out;
-	foreach what, prize in nwiShelf(rows) {
+	foreach what, prize in shelf {
 		if (is_giftable(what)) continue;
+		int id = what.to_int();
+		if ((extras contains id) && extras[id].kind == NWI_MYSTERY) continue;
 		out[count(out)] = nwiItemName(what);
 	}
 	return out;
 }
 
+string [int] nwiUnmailable(string [string] rows) {
+	return nwiUnmailableOf(nwiShelf(rows), nwiExtras(rows));
+}
+
 string [int] nwiUnmailable() {
 	return nwiUnmailable(nwiRead());
+}
+
+// HOW MANY OF EACH EXTRA THE WHOLE SHELF PROMISES, which is the one thing
+// about mystery and bonus prizes that cannot be refused one row at a time.
+//
+// The same bonus item attached to three different prizes is three winners
+// expecting it, and the host may hold one. No single row is wrong -- the row
+// that tips it over is not the row that caused it -- so it is counted across
+// the shelf and said in the console, where the host is looking.
+//
+// It is the 2026-11-29 bug class exactly: a send attaching fewer than it
+// promised reports success either way, and the only account of it is a winner
+// counting their kmail.
+//
+// ONLY WHAT IS STILL ON THE SHELF COUNTS. Rows survive a shelf refresh on
+// purpose (see nwi_extra.ash), so a prize the host has taken away may still
+// have a row -- and a warning about a prize nobody can win is a warning that
+// teaches hosts to ignore warnings.
+int [int] nwiExtraPromised(nwi_prize [item] shelf, nwi_extra [int] extras) {
+	int [int] out;
+	foreach id, e in extras {
+		item token = id.to_item();
+		if (token == $item[none] || !(shelf contains token)) continue;
+		foreach i, part in e.items {
+			out[part.id] = out[part.id] + part.many;
+		}
+	}
+	return out;
+}
+
+int [int] nwiExtraPromised(string [string] rows) {
+	return nwiExtraPromised(nwiShelf(rows), nwiExtras(rows));
 }
 
 // The shelf written out for somebody to read.
@@ -243,14 +296,50 @@ string [int] nwiUnmailable() {
 // can run an eye down it -- "\n". A chat line cannot hold a newline at all, so
 // the private-message fallback is still ", ". One shelf, two renderings, and
 // the sender picks.
-string nwiShelfListOf(nwi_prize [item] shelf, string sep) {
+// AND A PRIZE THAT IS NOT WHAT IT LOOKS LIKE SAYS SO, which is the half of
+// mystery and bonus prizes the players ever see:
+//
+//     white elephant -- MyStErY GiFt
+//     hell's bells hat -- BoNuS PrIzE: hell's bells pants, hell's bells shoes
+//
+// A MYSTERY NAMES ITS TOKEN AND NOTHING ELSE. A bonus names its extras,
+// because a bonus is meant to be picked for. COwliCK, 2026-12-09: "the !shelf
+// command can let people know what is a mystery gift (but not what's in it) or
+// what extra stuff comes with a prize."
+//
+// Both wordings are settings, like every other line this script says.
+string nwiShelfEntry(nwi_prize [item] shelf, nwi_extra [int] extras, item what) {
+	string named = nwiItemName(what);
+	if (shelf[what].count > 1) named = named + " (" + shelf[what].count + ")";
+	int id = what.to_int();
+	if (!(extras contains id)) return named;
+	nwi_extra e = extras[id];
+	if (e.kind == NWI_MYSTERY) {
+		return nwiFill(nwiSayShelfMystery(), "item", named);
+	}
+	if (e.kind == NWI_BONUS) {
+		return nwiFill(nwiFill(nwiSayShelfBonus(), "item", named),
+			"bonus", nwiExtraList(e));
+	}
+	return named;
+}
+
+string nwiShelfListOf(nwi_prize [item] shelf, nwi_extra [int] extras, string sep) {
 	string out = "";
 	foreach what, prize in shelf {
 		if (out != "") out = out + sep;
-		out = out + nwiItemName(what);
-		if (prize.count > 1) out = out + " (" + prize.count + ")";
+		out = out + nwiShelfEntry(shelf, extras, what);
 	}
 	return out;
+}
+
+// NO EXTRAS IS STILL A SHELF. `nwi testpick` and a half-written test have a
+// prize map and no game to read rows out of, and the plain list is what they
+// want -- so the extras-free form stays, rather than every caller building an
+// empty map to pass in.
+string nwiShelfListOf(nwi_prize [item] shelf, string sep) {
+	nwi_extra [int] noExtras;
+	return nwiShelfListOf(shelf, noExtras, sep);
 }
 
 // BELOW the version it calls: ASH resolves against what it has already read.
@@ -259,7 +348,7 @@ string nwiShelfListOf(nwi_prize [item] shelf) {
 }
 
 string nwiShelfList(string [string] rows) {
-	return nwiShelfListOf(nwiShelf(rows));
+	return nwiShelfListOf(nwiShelf(rows), nwiExtras(rows), ", ");
 }
 
 string nwiShelfList() {
@@ -294,14 +383,25 @@ record nwi_shelf_read {
 // is also what makes display_amount() fetch the case for the first time in
 // most sessions -- which is the right moment, because the host has just
 // finished stocking it.
-int nwiShelfUnseen(nwi_prize [item] prizes) {
+//
+// A MYSTERY'S TOKEN IS EXEMPT, for the reason it is exempt from
+// nwiUnmailable(): it is never taken out of the case, so whether KoLmafia can
+// find it there is not a question that decides anything.
+int nwiShelfUnseen(nwi_prize [item] prizes, nwi_extra [int] extras) {
 	int unseen = 0;
 	foreach what, prize in prizes {
+		int id = what.to_int();
+		if ((extras contains id) && extras[id].kind == NWI_MYSTERY) continue;
 		if (display_amount(what) + item_amount(what) < prize.count) {
 			unseen = unseen + 1;
 		}
 	}
 	return unseen;
+}
+
+int nwiShelfUnseen(nwi_prize [item] prizes) {
+	nwi_extra [int] noExtras;
+	return nwiShelfUnseen(prizes, noExtras);
 }
 
 // The one page fetch this feature makes outside of sending a prize. Called by
@@ -390,6 +490,6 @@ nwi_shelf_read nwiShelfFetch() {
 	out.ok = true;
 	out.shelf = live.shelf;
 	out.items = count(prizes);
-	out.unseen = nwiShelfUnseen(prizes);
+	out.unseen = nwiShelfUnseen(prizes, nwiExtras());
 	return out;
 }

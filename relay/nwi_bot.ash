@@ -275,7 +275,10 @@ nwi_late nwiBotLateJoin(string sender, string said) {
 //
 // TAKES THE SHELF, NOT A LIST ALREADY JOINED, since it now needs the same
 // prizes said two ways and a joined string cannot be taken apart again.
-void nwiMailShelf(string who, nwi_prize [item] shelf) {
+// THE EXTRAS ARE GIVEN rather than read in here, so that a test can word a
+// shelf with a mystery on it without a game to hold the rows -- the same split
+// nwiShelfListOf and nwiPrizeCountOf keep.
+void nwiMailShelf(string who, nwi_prize [item] shelf, nwi_extra [int] extras) {
 	// ROOM FOR THE WORDS AROUND IT. The template carries a sentence and the
 	// shelf's name, and a split list carries "(2 of 3)" as well, so the
 	// entries get what is left of KoL's 2000 rather than all of it. Measured
@@ -288,7 +291,7 @@ void nwiMailShelf(string who, nwi_prize [item] shelf) {
 	string empty = nwiFill(said, "items", "");
 	int room = NWI_KMAIL - empty.length() - 16;
 
-	string [int] parts = nwiChunk(nwiShelfListOf(shelf, "\n"), room, "\n");
+	string [int] parts = nwiChunk(nwiShelfListOf(shelf, extras, "\n"), room, "\n");
 	foreach i, chunk in parts {
 		// A LINE OF ITS OWN FOR THE FIRST PRIZE TOO. The template reads "On
 		// the shelf marked <shelf>: <items>", so without this the first name
@@ -308,6 +311,14 @@ void nwiMailShelf(string who, nwi_prize [item] shelf) {
 		// player should still get what there is.
 		if (!nwiKmail(who, body)) nwiSayTo(who, flat);
 	}
+}
+
+// WHATEVER THE GAME SAYS, for the two callers that have no extras in hand: the
+// !shelf handler and the gCLI's `nwi shelfmail`. With no game running
+// nwiExtras() answers an empty map, so `nwi shelfmail` outside a game words
+// the shelf exactly as it always did.
+void nwiMailShelf(string who, nwi_prize [item] shelf) {
+	nwiMailShelf(who, shelf, nwiExtras());
 }
 
 // --- Calling yourself something ------------------------------------------------

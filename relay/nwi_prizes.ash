@@ -176,17 +176,34 @@ int nwiSentCount(string player) {
 // between the recipient and the message, so a second one would truncate it
 // too. Both are dropped rather than refused: a host editing the thing their
 // winners read should not have it silently stop working.
-string nwiPrizeNote() {
+string nwiNoteSafe(string said) {
 	// One at a time, assigned to a string each step. replace_string() hands
 	// back a BUFFER when its result is chained, and this repository has been
 	// bitten three times by what that does to the next call -- see the
 	// ash-kolmafia gotchas. A return value is not a conversion, but the habit
 	// is cheaper than finding out.
-	string said = nwiPref("nwiPrizeNote",
-		"Nobody else wanted it! Thanks for playing.");
 	string noSemi = said.replace_string(";", ",");
 	string clean = noSemi.replace_string("||", " ");
 	return clean;
+}
+
+string nwiPrizeNote() {
+	return nwiNoteSafe(nwiPref("nwiPrizeNote",
+		"Nobody else wanted it! Thanks for playing."));
+}
+
+// THE ONLY PLACE A MYSTERY IS EVER REVEALED.
+//
+// Nothing said in a channel names what is inside one -- not the !shelf kmail,
+// not the winners line, not the line that goes out with the prize. COwliCK's
+// own wording for it, 2026-12-09: "the message in the package is like
+// 'surprise! there was a <blah> inside your <white elephant|box|...>'".
+//
+// <items> is what actually went; <prize> is the token they picked off the
+// shelf, which is the only name they have ever heard for it.
+string nwiPrizeNoteMystery() {
+	return nwiNoteSafe(nwiPref("nwiPrizeNoteMystery",
+		"Surprise! There was <items> inside your <prize>."));
 }
 
 // HOW MANY OF IT WERE OFFERED, out of the shelf this game recorded.
@@ -217,6 +234,52 @@ int nwiPrizeCountOf(nwi_prize [item] shelf, item what) {
 
 int nwiPrizeCount(item what) {
 	return nwiPrizeCountOf(nwiShelf(), what);
+}
+
+// WHAT A WINNER IS OWED, off the game's record.
+//
+// nwiOwedOf() lives in nwi_extra.ash, which imports nothing but the record so
+// that the decision can be checked headless. This is the half that needs a
+// shelf: the shelf is where the prize's count comes from.
+nwi_owed nwiOwed(string [string] rows, int prizeId) {
+	item token = prizeId.to_item();
+	int many = token == $item[none]
+		? 1
+		: nwiPrizeCountOf(nwiShelf(rows), token);
+	return nwiOwedOf(nwiExtras(rows), prizeId, many);
+}
+
+// --- What actually went -------------------------------------------------------
+
+// `sent:` RECORDS THE PRIZE, `gave:` RECORDS THE ATTACHMENTS, and for an
+// ordinary prize they say the same thing twice.
+//
+// They stop agreeing exactly where this feature lives. A mystery's `sent:` row
+// names the TOKEN -- the white elephant off the tally, which is what the
+// winner picked and what pairs with the `shelf:` row that says how many were
+// offered -- and the token is the one item that did NOT go. A bonus's row
+// names the prize and not the three things that went with it.
+//
+// So `gave:` is the second half: what was put in the kmail, in the order it
+// was attached. Every reader that has ever looked at a `sent:` row is
+// untouched, which is the point -- that row's shape is pinned by
+// tests/nwi_prizes.test.ash and it stays byte for byte what it was.
+void nwiGave(string player, nwi_part [int] parts) {
+	nwiWrite("gave:" + player.to_lower_case(), nwiPartsRow(parts));
+}
+
+nwi_part [int] nwiGaveIn(string [string] rows, string player) {
+	nwi_part [int] out;
+	string key = "gave:" + player.to_lower_case();
+	if (!(rows contains key)) return out;
+	return nwiPartsOf(rows[key]);
+}
+
+// NOT nwiGave(), which is the writer. ASH overloads on parameters and these
+// two differ, but a void writer and a reader sharing a name is a thing to read
+// twice, and this file has already paid for one of those.
+nwi_part [int] nwiGaveTo(string player) {
+	return nwiGaveIn(nwiRead(), player);
 }
 
 // EVERY REFUSAL IS WRITTEN DOWN, which is the whole of what went wrong on
@@ -260,7 +323,18 @@ nwi_sent nwiSendPrizeOwed(string player, int id, item what) {
 		out.why = "no winner named";
 		return out;
 	}
-	int want = what == $item[none] ? 1 : nwiPrizeCount(what);
+
+	string [string] rows = nwiRead();
+	int want = what == $item[none] ? 1 : nwiPrizeCountOf(nwiShelf(rows), what);
+
+	// EVERYTHING THAT IS GOING, WORKED OUT ONCE.
+	//
+	// For an ordinary prize this list is the shelf item and nothing else, and
+	// every line below reads exactly as it did before this feature existed.
+	// A bonus adds to it; a mystery replaces it -- the shelf item is not in
+	// the list at all, because the winner gets the replacement instead and the
+	// token stays in the host's Display Case.
+	nwi_owed owed = nwiOwed(rows, id);
 
 	if (nwiPrizeSent(player)) {
 		// NOT AN ERROR, and not a resend. A console left open and pressed
@@ -269,49 +343,83 @@ nwi_sent nwiSendPrizeOwed(string player, int id, item what) {
 		return out;
 	}
 
-	// AN ITEM THIS KoLmafia DOES NOT KNOW. Said in full, because every part of
-	// it is something the host would otherwise have to work out: which winner,
-	// which id, and that the fix is not in the Display Case but in KoLmafia.
-	//
-	// It happens to a prize newer than the KoLmafia being run -- the item data
-	// ships with the build. KoLmafia picks the item up from the page while the
-	// case is being stocked, which is enough for the shelf and the matcher and
-	// not enough for this.
-	if (what == $item[none]) {
+	// A MYSTERY WITH NOTHING BEHIND IT. nwiExtraRefusal() will not let one be
+	// saved, so this is reachable only through a hand-edited record -- and the
+	// failure it would otherwise cause is the quiet one: a kmail with no
+	// attachment, which KoL sends and KoLmafia calls a success.
+	if (count(owed.items) == 0) {
 		nwiSendRefused(out, player, id, want,
-			"this KoLmafia does not know item " + id + ", so it cannot send it"
-			+ " to " + player + ". It is newer than this KoLmafia's item data:"
-			+ " update KoLmafia, or hand the prize over yourself.");
+			"this prize is set up as a mystery with nothing to send in its"
+			+ " place, so there is nothing to give " + player + ". Set its"
+			+ " replacement on the prize shelf, or make it an ordinary prize.");
 		return out;
 	}
 
-	// KoL WILL NOT ATTACH IT, so refuse before anything moves.
+	// EVERY ATTACHMENT IS CHECKED, not just the prize.
 	//
-	// TransferItemRequest.generateSubInstances() silently drops any attachment
-	// failing isGiftable() -- which is TRADEABLE || GIFT -- and sendEmpty is
-	// true, so the kmail goes out with nothing in it and KoLmafia reports
-	// "Message sent". Checked HERE and not when the shelf is read: a host may
-	// perfectly well put an untradeable prize out and hand it over some other
-	// way, and dropping it from the shelf made it unpickable and unexplainable
-	// -- which is exactly what happened to a player on 2026-11-28, six
-	// messages running.
-	//
-	// Before take_display(), so a prize that cannot be sent is not left out of
-	// the Display Case and in the host's inventory.
-	if (!is_giftable(what)) {
-		nwiSendRefused(out, player, id, want,
-			nwiItemName(what) + " cannot be mailed -- KoL will not attach it"
-			+ " to a kmail. Give it to " + player + " another way.");
-		return out;
+	// The two checks below were written for the shelf item and are the same
+	// two questions for a bonus item or a replacement: can KoLmafia name it,
+	// and will KoL attach it. A mystery's token is not in this list and is
+	// therefore not asked about -- it is never mailed, so an untradeable
+	// stand-in is a perfectly good mystery box.
+	foreach i, part in owed.items {
+		item piece = part.id.to_item();
+
+		// AN ITEM THIS KoLmafia DOES NOT KNOW. Said in full, because every
+		// part of it is something the host would otherwise have to work out:
+		// which winner, which id, and that the fix is not in the Display Case
+		// but in KoLmafia.
+		//
+		// It happens to a prize newer than the KoLmafia being run -- the item
+		// data ships with the build. KoLmafia picks the item up from the page
+		// while the case is being stocked, which is enough for the shelf and
+		// the matcher and not enough for this.
+		if (piece == $item[none]) {
+			nwiSendRefused(out, player, id, want,
+				"this KoLmafia does not know item " + part.id + ", so it cannot"
+				+ " send it to " + player + ". It is newer than this KoLmafia's"
+				+ " item data: update KoLmafia, or hand the prize over"
+				+ " yourself.");
+			return out;
+		}
+
+		// KoL WILL NOT ATTACH IT, so refuse before anything moves.
+		//
+		// TransferItemRequest.generateSubInstances() silently drops any
+		// attachment failing isGiftable() -- which is TRADEABLE || GIFT -- and
+		// sendEmpty is true, so the kmail goes out with nothing in it and
+		// KoLmafia reports "Message sent". Checked HERE and not when the shelf
+		// is read: a host may perfectly well put an untradeable prize out and
+		// hand it over some other way, and dropping it from the shelf made it
+		// unpickable and unexplainable -- which is exactly what happened to a
+		// player on 2026-11-28, six messages running.
+		//
+		// Before take_display(), so a prize that cannot be sent is not left
+		// out of the Display Case and in the host's inventory.
+		if (!is_giftable(piece)) {
+			nwiSendRefused(out, player, id, want,
+				nwiItemName(piece) + " cannot be mailed -- KoL will not attach"
+				+ " it to a kmail. Give it to " + player + " another way.");
+			return out;
+		}
 	}
+
+	// THE NOTE THE WINNER READS, and the one place a mystery is ever revealed.
+	string note = owed.mystery
+		? nwiFill(nwiFill(nwiPrizeNoteMystery(),
+			"items", nwiExtraList(owed.items)),
+			"prize", nwiPrizeNameOf(id))
+		: nwiPrizeNote();
 
 	if (nwiDryRun()) {
 		nwiWrite("sent:" + player.to_lower_case(),
 			nwiSentRow("dry", id, want, ""));
+		nwiGave(player, owed.items);
 		out.ok = true;
-		out.why = "dry run: would send " + what + " to " + player;
-		print("[nwi dry run] send " + want + " [" + what.to_int() + "] to "
-			+ player, "olive");
+		out.why = "dry run: would send " + nwiExtraList(owed.items) + " to "
+			+ player;
+		print("[nwi dry run] send " + nwiPartsRow(owed.items) + " to " + player
+			+ " || " + note, "olive");
 		return out;
 	}
 
@@ -319,10 +427,15 @@ nwi_sent nwiSendPrizeOwed(string player, int id, item what) {
 	// Display Case cannot be attached to anything, and a stack half out of it
 	// is how one of three got sent.
 	//
+	// ONLY THE SHELF ITEM COMES OUT OF THE CASE. The extras come from the
+	// inventory and nowhere else (COwliCK, 2026-12-09, asked for exactly that:
+	// "inventory only"), so there is no case or closet handling for them --
+	// and the Display Case trap below stays a story about one item.
+	//
 	// Only the shortfall is taken, because some of the stack may already be in
 	// the inventory -- a retry after a failed send is exactly that case, and
 	// taking `want` again would pull a second stack out of the case.
-	int missing = want - item_amount(what);
+	int missing = owed.mystery ? 0 : want - item_amount(what);
 	if (missing > 0) {
 		int there = display_amount(what);
 
@@ -371,13 +484,42 @@ nwi_sent nwiSendPrizeOwed(string player, int id, item what) {
 		}
 	}
 
-	// WHAT IS ACTUALLY IN HAND, which is what gets sent. KoLmafia's send
-	// attaches whatever it can find and reports success either way, so asking
-	// it for three when two exist is a silently short prize -- the same shape
-	// of bug as the half-empty care packages. Counted here instead, and said
-	// out loud below when it is short.
-	int have = item_amount(what);
-	if (have < 1) {
+	// WHAT IS ACTUALLY IN HAND, PART BY PART, which is what gets sent.
+	//
+	// KoLmafia's send attaches whatever it can find and reports success either
+	// way, so asking it for three when two exist is a silently short prize --
+	// the same shape of bug as the half-empty care packages. Counted here
+	// instead, and said out loud below when it is short.
+	//
+	// A BONUS ITEM THE HOST RAN OUT OF DOES NOT COST THE WINNER THEIR PRIZE.
+	// It is dropped from the attachment list and named in the reason, which is
+	// the whole difference between this and the failure it is modelled on: the
+	// prize still goes, and the host is told exactly what did not.
+	nwi_part [int] going;
+	string shortfall = "";
+	foreach i, part in owed.items {
+		item piece = part.id.to_item();
+		int have = item_amount(piece);
+		int many = have < part.many ? have : part.many;
+		if (many != part.many) {
+			if (shortfall != "") shortfall = shortfall + "; ";
+			shortfall = shortfall + many + " of the " + part.many + " "
+				+ nwiItemName(piece);
+		}
+		if (many < 1) continue;
+		nwi_part go;
+		go.id = part.id;
+		go.many = many;
+		going[count(going)] = go;
+	}
+
+	// THE PRIZE ITSELF HAS TO GO. A bonus arriving on its own is not the prize
+	// anybody announced, and the host is the only one who can put it right.
+	int prizeGoing = 0;
+	foreach i, go in going {
+		if (go.id == id) prizeGoing = go.many;
+	}
+	if (!owed.mystery && prizeGoing < 1) {
 		// AFTER THE TAKE, so this is the honest version of the check the old
 		// code made BEFORE it: KoL has been asked for the item and it is still
 		// not in hand.
@@ -387,7 +529,18 @@ nwi_sent nwiSendPrizeOwed(string player, int id, item what) {
 			+ " on the shelf and press Send again, or give it to them yourself.");
 		return out;
 	}
-	int sending = have < want ? have : want;
+	if (count(going) == 0) {
+		nwiSendRefused(out, player, id, want,
+			"none of what this mystery is meant to send is in your inventory,"
+			+ " so there is nothing to give " + player + ": " + shortfall
+			+ ". Put it back and press Send again, or hand it over yourself.");
+		return out;
+	}
+
+	// HOW MANY OF THE PRIZE THE ROW RECORDS. For a mystery that is the token,
+	// which did not go -- the row says what was WON, which is what pairs with
+	// the `shelf:` row, and `gave:` below says what went.
+	int recorded = owed.mystery ? want : prizeGoing;
 
 	// WRITTEN DOWN FIRST, AND NOT AS DONE.
 	//
@@ -409,32 +562,48 @@ nwi_sent nwiSendPrizeOwed(string player, int id, item what) {
 	// "ok", so the button stays, a second press retries, and nothing claims a
 	// prize went that did not.
 	nwiWrite("sent:" + player.to_lower_case(),
-		nwiSentRow("sending", id, sending,
+		nwiSentRow("sending", id, recorded,
 			"KoLmafia was asked to send this and did not come back. Press Send"
 			+ " again -- nothing is ever sent twice."));
 
-	boolean done = cli_execute("send " + sending + " [" + what.to_int() + "] to "
-		+ player + " || " + nwiPrizeNote());
+	// ONE KMAIL FOR ALL OF IT. SendMessageCommand takes a comma-separated list
+	// -- `<item> [, <item>]... to <recipient> [ || <message> ]` -- and
+	// TransferItemRequest splits a send past KoL's eleven-attachment limit by
+	// itself, so a ten-piece outfit bonus arrives as two messages without this
+	// having to know about it.
+	//
+	// THE ITEMS ARE NAMED BY ID, as `[9596]`, which matters more here than it
+	// did with one: item names contain commas, and the command splits the
+	// recipient off at the first " to " -- neither of which an id list can
+	// contain.
+	string list = "";
+	foreach i, go in going {
+		if (list != "") list = list + ", ";
+		list = list + go.many + " [" + go.id + "]";
+	}
+
+	boolean done = cli_execute("send " + list + " to " + player + " || " + note);
 	if (!done) {
 		// Reached only when KoLmafia lets the script carry on. When it does
 		// not, the "sending" record above is what the host is left with, which
 		// says the same thing.
-		nwiSendRefused(out, player, id, sending,
-			"KoLmafia would not send " + sending + " " + nwiItemName(what)
-			+ " to " + player + " -- the gCLI says why.");
+		nwiSendRefused(out, player, id, recorded,
+			"KoLmafia would not send " + nwiExtraList(going) + " to " + player
+			+ " -- the gCLI says why.");
 		return out;
 	}
 
-	nwiWrite("sent:" + player.to_lower_case(), nwiSentRow("ok", id, sending, ""));
+	nwiWrite("sent:" + player.to_lower_case(),
+		nwiSentRow("ok", id, recorded, ""));
+	nwiGave(player, going);
 	out.ok = true;
 	// SHORT IS A SUCCESS THAT SAYS SO. The prize went, so the record is "ok"
 	// and the button must not offer to send it again -- but the host is the
 	// only one who can make up the difference, and they can only do that if
 	// they are told.
-	if (sending < want) {
-		out.why = "sent " + sending + " of the " + want + " on the shelf to "
-			+ player + " -- the rest are no longer in your Display Case or"
-			+ " inventory.";
+	if (shortfall != "") {
+		out.why = "sent " + player + " what there was -- " + shortfall
+			+ ". The rest are no longer in your Display Case or inventory.";
 	}
 	return out;
 }
