@@ -1033,7 +1033,11 @@
 					+ ' something you hold can be sent.';
 				return;
 			}
-			if (!state.items.length) {
+			// NOTHING NAMED YET, which is not the same as no rows: there
+			// is always a row to type in now, so counting rows would have
+			// this say the editor was full the moment it opened.
+			var named = state.items.filter(function (e) { return e.id; });
+			if (!named.length) {
 				says.textContent = state.kind === 'mystery'
 					? 'Name what gets sent instead. Nothing is saved until you do.'
 					: 'Name what comes with it. Nothing is saved until you do.';
@@ -1047,6 +1051,21 @@
 		}
 
 		function render() {
+			// ONE BOX IS ALWAYS OPEN once the prize is not an ordinary one.
+			// COwliCK, 2026-12-09: "when a player makes a prize a mystery or
+			// bonus prize, please immediately have the first drop down of
+			// inventory stuff visible without having to hit the + button."
+			// The + is for the SECOND item; making the host press it for the
+			// first is asking them to press a button to be allowed to do the
+			// only thing the editor is for.
+			//
+			// A blank row costs nothing downstream: saveExtra() sends only
+			// rows with an id on them, so an untouched one is neither an
+			// entry nor a reason to refuse. It is also what keeps the editor
+			// on screen when the last item is cleared out of it.
+			if (state.kind !== 'normal' && !state.items.length) {
+				state.items.push({ id: 0, name: '', many: 1 });
+			}
 			rows.textContent = '';
 			state.items.forEach(function (entry, i) {
 				rows.appendChild(itemRow(entry, i));
@@ -1179,6 +1198,14 @@
 				loadItems();
 				editor.render();
 				under.hidden = false;
+				// AND THE CURSOR IS IN IT, so the list of what the host holds
+				// is on screen the moment they pick a kind -- the box opens
+				// its list on focus, so this is the whole of "visible without
+				// having to hit the +". Safe against the three-second poll:
+				// typingIn() already holds the repaint while anything inside
+				// #nwi-body has the focus.
+				var first = under.querySelector('.nwi-text');
+				if (first) first.focus();
 			};
 		});
 		body.appendChild(table);
