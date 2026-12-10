@@ -91,6 +91,9 @@ void main() {
 	string wasClan = get_property("nwiSayInClan");
 	string wasFreq = get_property("nwiTalkieFrequency");
 	string wasPlayIn = get_property("nwiPlayIn");
+	// The real wording of the signpost is checked below, so the preference that
+	// can override it has to be out of the way and put back.
+	string wasSignpost = get_property("nwiSayOpenElsewhere");
 	set_property("nwiDryRun", "true");
 
 	// Distinctive on purpose: the question is which WORDING reached which
@@ -134,6 +137,50 @@ void main() {
 	check("still three lines", count(moved.text), 3);
 	check("clan now gets the home wording", grafIn(moved, "clan"), "/clan HOME");
 	check("and talkie points at it", grafIn(moved, "talkie"), "/talkie SIGNPOST 7");
+
+	// --- The signpost names WHERE THE GAME IS ---------------------------------
+	//
+	// Which channel got which wording was already pinned above. What was not is
+	// what the signpost SAYS, and that is where this went wrong in public: the
+	// two elsewhere defaults wrote "/talkie <freq>" out by hand, so Ryu Gin's
+	// game in /games on 2026-12-09 was announced in /talkie, to the people
+	// already sitting in /talkie, as being in /talkie 42. The channel they were
+	// told to go to was the one they were reading it in.
+	//
+	// So the signpost takes <channel> now, and this is the case the old wording
+	// could not express at all.
+
+	string signpost = "GO TO <channel>";
+
+	set_property("nwiPlayIn", "games");
+	nwi_said inGames = nwiAnnounce(here, signpost);
+	check("a game in games is named in talkie",
+		grafIn(inGames, "talkie"), "/talkie GO TO /games");
+	check("and in clan", grafIn(inGames, "clan"), "/clan GO TO /games");
+	check("while games itself gets the home wording",
+		grafIn(inGames, "games"), "/games HOME");
+
+	// A GAME IN /talkie STILL NAMES ITS FREQUENCY, which is the whole reason
+	// the old wording hard-coded one: "/talkie" on its own is a radio nobody is
+	// tuned to. nwiChannelSaid() carries it, so the fix costs that nothing.
+	set_property("nwiPlayIn", "talkie");
+	nwi_said inTalkie = nwiAnnounce(here, signpost);
+	check("a talkie game is named with its frequency",
+		grafIn(inTalkie, "games"), "/games GO TO /talkie 7");
+
+	// And the shipped default, since the wording is the thing that was wrong --
+	// a host who never touches a preference is the host this happened to.
+	set_property("nwiSayOpenElsewhere", "");
+	set_property("nwiPlayIn", "games");
+	nwi_said shipped = nwiAnnounce(nwiSayOpen(), nwiSayOpenElsewhere());
+	check("the default signpost points at the game, not at talkie",
+		grafIn(shipped, "talkie"),
+		"/talkie Signups for Nobody Wants It are now OPEN in /games.");
+	set_property("nwiSayOpenElsewhere", wasSignpost);
+
+	// Back where the block below expects it: that one unticks everything and
+	// reads home as clan.
+	set_property("nwiPlayIn", "clan");
 
 	// --- The play-in channel is announced to with its own tick OFF -------------
 	//
@@ -346,6 +393,7 @@ void main() {
 	set_property("nwiSayInClan", wasClan);
 	set_property("nwiTalkieFrequency", wasFreq);
 	set_property("nwiPlayIn", wasPlayIn);
+	set_property("nwiSayOpenElsewhere", wasSignpost);
 
 	if (failures == 0) print("nwi chat: all checks passed", "green");
 	else print(failures + " check(s) failed", "red");

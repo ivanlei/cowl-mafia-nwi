@@ -379,12 +379,18 @@ string nwiHomeChannel() {
 // because the signpost has to say where to go and the home channel is already
 // there.
 //
-// THE HOME CHANNEL IS THE FIRST ONE TICKED ON rather than the one called
-// "talkie". A host who runs their game in /clan has every right to, and
-// hard-coding the name would quietly send them the wrong line.
+// THE HOME CHANNEL IS WHERE THE HOST SAYS THE GAME IS rather than the one
+// called "talkie" -- nwiPlayIn(), which replaced "the first channel ticked on".
+// A host who runs their game in /clan or /games has every right to, and
+// hard-coding the name is how the signpost itself came to name the wrong room
+// on 2026-12-09. See nwiSayOpenElsewhere() in nwi_prefs.ash.
 nwi_said nwiAnnounce(string here, string elsewhere) {
 	nwi_said out;
 	string freq = nwiTalkieFrequency();
+	// WHERE THE GAME IS, for the signpost to name. The elsewhere lines used to
+	// write "/talkie <freq>" out by hand, which is right for the host this was
+	// built from and wrong for every other: see nwiSayOpenElsewhere().
+	string where = nwiChannelSaid();
 	string home = nwiHomeChannel();
 	foreach i, channel in nwiChannelOrder() {
 		// THE PLAY-IN CHANNEL IS ALWAYS ANNOUNCED TO, tick or no tick. It is
@@ -393,7 +399,8 @@ nwi_said nwiAnnounce(string here, string elsewhere) {
 		// and disabled for the same reason.
 		if (channel != home && !nwiChannelOn(channel)) continue;
 		string line = channel == home ? here : elsewhere;
-		nwi_said one = nwiSayIn(channel, nwiFill(line, "freq", freq));
+		line = nwiFill(nwiFill(line, "freq", freq), "channel", where);
+		nwi_said one = nwiSayIn(channel, line);
 		out.lines = out.lines + one.lines;
 		foreach j, said in one.text out.text[count(out.text)] = said;
 		if (one.why != "" && out.why == "") out.why = one.why;

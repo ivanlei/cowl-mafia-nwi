@@ -457,18 +457,30 @@ int nwiCompleteGapSeconds() {
 
 // --- What it says ----------------------------------------------------------
 //
-// <freq> is replaced with nwiTalkieFrequency(), <when> with the warning
-// ("Ten minute"), <names> with a comma-joined list, <shelf> with the shelf's
-// name. A line with no placeholder in it is used as it stands.
+// <freq> is replaced with nwiTalkieFrequency(), <channel> with
+// nwiChannelSaid() (WHERE THE GAME IS -- "/talkie 42", or "/games"), <when>
+// with the warning ("Ten minute"), <names> with a comma-joined list, <shelf>
+// with the shelf's name. A line with no placeholder in it is used as it
+// stands.
 
 string nwiSayOpen() {
 	return nwiPref("nwiSayOpen",
 		"Signups for Nobody Wants It are now OPEN. PM to join.");
 }
 
+// THE SIGNPOST NAMES WHERE THE GAME IS, through <channel>, and does not say
+// "/talkie" itself. This default read "... now OPEN in /talkie <freq>." and
+// that was a sentence about the wrong room the moment a host moved their game:
+// Ryu Gin ran one in /games on 2026-12-09 and /talkie was told, in /talkie,
+// that the game was in /talkie 42. The frequency was right and the channel was
+// a guess the wording had no business making -- nwiChannelSaid() knows, and for
+// a host playing in /talkie it renders the same words this used to.
+//
+// <freq> is still filled, because a host who has already reworded this line is
+// not having it rewritten under them.
 string nwiSayOpenElsewhere() {
 	return nwiPref("nwiSayOpenElsewhere",
-		"Signups for Nobody Wants It are now OPEN in /talkie <freq>.");
+		"Signups for Nobody Wants It are now OPEN in <channel>.");
 }
 
 string nwiSayWarning() {
@@ -476,9 +488,10 @@ string nwiSayWarning() {
 		"<when> warning. Signups for Nobody Wants It are now OPEN. PM to join.");
 }
 
+// The same signpost, for the same reason. See nwiSayOpenElsewhere().
 string nwiSayWarningElsewhere() {
 	return nwiPref("nwiSayWarningElsewhere",
-		"<when> warning. Signups for Nobody Wants It are now OPEN in /talkie <freq>.");
+		"<when> warning. Signups for Nobody Wants It are now OPEN in <channel>.");
 }
 
 string nwiSayFinal() {
