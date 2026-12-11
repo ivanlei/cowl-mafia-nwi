@@ -828,8 +828,8 @@ string nwiSayPickUnmatched() {
 // cannot be answered wrongly. See nwiSayPickNear() below.
 string nwiSayPickSeveral() {
 	return nwiPref("nwiSayPickSeveral",
-		"There are <n> of those on the shelf: <items>. Send the exact name of"
-		+ " the one you want.");
+		"There are <n> of those on the shelf: <items>. Send the name of the"
+		+ " one you want.");
 }
 
 // THE NEAREST FEW, named rather than asked about. <items> is the list.
@@ -845,12 +845,12 @@ string nwiSayPickSeveral() {
 // the same information and nothing to say Yes to.
 //
 // ONE IS ITS OWN LINE, the same split nwiSayMysteryOne() and
-// nwiSayConfirmedNick() make: with a single suggestion "send the exact name of
-// the one you want" is a choice between one thing, and the shorter sentence is
-// the one a player reads.
+// nwiSayConfirmedNick() make: with a single suggestion "send the name of the
+// one you want" is a choice between one thing, and the shorter sentence is the
+// one a player reads.
 string nwiSayPickNear() {
 	return nwiPref("nwiSayPickNear",
-		"The closest I have are <items>. Send the exact name of the one you want.");
+		"The closest I have are <items>. Send the name of the one you want.");
 }
 
 string nwiSayPickNearOne() {

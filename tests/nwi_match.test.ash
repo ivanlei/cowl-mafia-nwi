@@ -227,13 +227,13 @@ void main() {
 	string [int] two;
 	two[0] = "Uncle Buck"; two[1] = "breakfast mess";
 	check("two take an or", nwiNearText(two),
-		"The closest I have are Uncle Buck or breakfast mess. Send the exact"
-		+ " name of the one you want.");
+		"The closest I have are Uncle Buck or breakfast mess. Send the name of"
+		+ " the one you want.");
 	string [int] three;
 	three[0] = "Uncle Buck"; three[1] = "breakfast mess"; three[2] = "R'lyeh";
 	check("three take commas and one or", nwiNearText(three),
 		"The closest I have are Uncle Buck, breakfast mess or R'lyeh. Send the"
-		+ " exact name of the one you want.");
+		+ " name of the one you want.");
 	string [int] none;
 	check("none says nothing", nwiNearText(none), "");
 
@@ -277,7 +277,7 @@ void main() {
 	// "... Which one?" invited exactly the reply this matcher cannot read.
 	check("and asks the player nothing", saidBack.contains_text("?"), false);
 	check("it says what to send instead",
-		saidBack.contains_text("Send the exact name"), true);
+		saidBack.contains_text("Send the name of the one you want"), true);
 
 	// --- Nothing close still says something -------------------------------------
 	//
