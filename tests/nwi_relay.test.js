@@ -540,5 +540,54 @@ check('nothing held, nothing dropped',
 	nwi.notYetHeld([{ graf: '/talkie z', parked: 0 }], Object.create(null)),
 	[{ graf: '/talkie z', parked: 0 }]);
 
+// --- What a prize can be set up as ------------------------------------------
+//
+// The shelf's three-way, and the row it builds. Both halves are words the
+// SERVER has to recognise, which is the whole reason they are pinned: a
+// control sending a kind nwi_extra.ash does not know reads back as `normal`
+// -- quietly, because an unknown kind has to read as normal, since normal is
+// the only reading where the shelf item still goes out. So the failure would
+// be a mystery that silently stopped being one.
+
+// The words, from NWI_NORMAL, NWI_MYSTERY and NWI_BONUS in nwi_extra.ash.
+// Written out here rather than read, so that the two having drifted apart is
+// what fails.
+check('the control offers exactly the kinds the record has',
+	nwi.KINDS.map((k) => k[0]), ['normal', 'mystery', 'bonus']);
+// Normal first, because it is what every prize is until the host says
+// otherwise -- a <select> opens on its first option.
+check('and normal is the one it opens on', nwi.KINDS[0][0], 'normal');
+check('each one has something to read on it',
+	nwi.KINDS.every((k) => k[1] && k[1] !== k[0]), true);
+
+// The row, as nwiExtraRow() spells it: the kind word, then one `id,count` an
+// item, separated by "|".
+check('a bonus row is the kind and its items',
+	nwi.extraRow('bonus', [{ id: 1111, many: 1 }, { id: 2222, many: 3 }]),
+	'bonus|1111,1|2222,3');
+check('a mystery row is the same shape',
+	nwi.extraRow('mystery', [{ id: 3628, many: 2 }]), 'mystery|3628,2');
+// NORMAL CARRIES NOTHING, and this is the row that takes a mystery back off.
+// The record is append-only, so the undo is a later line saying `normal` --
+// there is nothing to delete.
+check('normal is the word on its own', nwi.extraRow('normal', []), 'normal');
+
+// A COUNT OF NOUGHT IS READ AS ONE, at both ends. The server does the same in
+// nwiPartsOf(), and this is the half that stops it ever being asked: a row
+// claiming nought would mail nothing and KoLmafia would report success.
+check('nought is written as one',
+	nwi.extraRow('bonus', [{ id: 7, many: 0 }]), 'bonus|7,1');
+check('and so is a missing count',
+	nwi.extraRow('bonus', [{ id: 7 }]), 'bonus|7,1');
+check('and a negative one',
+	nwi.extraRow('bonus', [{ id: 7, many: -3 }]), 'bonus|7,1');
+
+// IDS AND NOT NAMES. An item name can hold the comma that separates an
+// entry's two halves -- "Ouija Board, Ouija Board" -- so nothing a player or a
+// host typed ever reaches this string.
+check('nothing but digits and separators comes out',
+	/^[a-z]+(\|\d+,\d+)*$/.test(
+		nwi.extraRow('mystery', [{ id: 42, many: 11 }])), true);
+
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

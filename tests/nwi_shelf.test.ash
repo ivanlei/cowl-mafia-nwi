@@ -176,6 +176,179 @@ void main() {
 	check("an empty shelf is nothing however it is joined",
 		nwiShelfListOf(nwiShelfOn(page, 9), "\n"), "");
 
+	// --- A prize that is not what it looks like --------------------------------
+	//
+	// THE HALF OF MYSTERY AND BONUS PRIZES THE PLAYERS EVER SEE. A mystery
+	// names its token and nothing else -- that is the whole of what makes it
+	// one -- and a bonus names what comes with it, because a bonus is meant to
+	// be picked for. COwliCK, 2026-12-09: "the !shelf command can let people
+	// know what is a mystery gift (but not what's in it) or what extra stuff
+	// comes with a prize."
+
+	nwi_extra [int] kinds;
+	nwi_extra secret;
+	secret.kind = NWI_MYSTERY;
+	nwi_part claws;
+	claws.id = $item[pair of ragged claws].to_int();
+	claws.many = 1;
+	secret.items[0] = claws;
+	kinds[$item[cocoa of youth].to_int()] = secret;
+
+	nwi_extra withMore;
+	withMore.kind = NWI_BONUS;
+	nwi_part fizz;
+	fizz.id = $item[soda water].to_int();
+	fizz.many = 2;
+	withMore.items[0] = fizz;
+	kinds[$item[Hodgman's blanket].to_int()] = withMore;
+
+	string marked = nwiShelfListOf(prizes, kinds, "\n");
+	check("a mystery says so", marked.contains_text("MyStErY GiFt"), true);
+	// THE ONE THING IT MUST NOT DO. The reveal lives in the kmail the winner
+	// opens; a !shelf kmail naming the replacement would hand it to everybody
+	// before anybody had picked.
+	check("and never names what is in it",
+		marked.contains_text("pair of ragged claws"), false);
+	check("the token is still named", marked.contains_text("cocoa of youth"),
+		true);
+
+	check("a bonus says so", marked.contains_text("BoNuS PrIzE"), true);
+	check("and names what comes with it",
+		marked.contains_text("soda water (2)"), true);
+	// The prize's own count is still on it: a bonus is a stack like any other
+	// prize, and the extras are extra.
+	check("beside the prize's own count",
+		marked.contains_text("Hodgman's blanket (3)"), true);
+
+	// AN ORDINARY PRIZE IS WORDED EXACTLY AS IT ALWAYS WAS, which is every
+	// prize in every game played before this feature existed.
+	check("an ordinary prize is untouched",
+		marked.contains_text("Frosty's frosty mug (11)"), true);
+	check("and the list is still a line a prize",
+		count(marked.split_string("\n")), count(prizes));
+
+	// --- A token nobody has to be able to mail ---------------------------------
+	//
+	// A MYSTERY'S TOKEN IS NEVER MAILED, so whether KoL would attach it is not
+	// a question anybody has to answer -- which is what makes an untradeable
+	// stand-in a perfectly good mystery box. The replacement is the item that
+	// has to reach somebody, and nwi_extra.ash refuses to save an unmailable
+	// one.
+	nwi_prize [item] bound;
+	nwi_prize pheromones;
+	pheromones.what = $item[turtle pheromones];
+	pheromones.count = 1;
+	bound[$item[turtle pheromones]] = pheromones;
+	nwi_extra [int] nothingSet;
+	check("an ordinary prize KoL will not mail is named",
+		count(nwiUnmailableOf(bound, nothingSet)), 1);
+
+	nwi_extra [int] asToken;
+	asToken[$item[turtle pheromones].to_int()] = secret;
+	check("the same prize as a mystery token is not",
+		count(nwiUnmailableOf(bound, asToken)), 0);
+
+	// --- Promised across the shelf ---------------------------------------------
+	//
+	// The one thing about these prizes that cannot be refused one row at a
+	// time: the same bonus item on two prizes is two winners expecting it.
+	nwi_extra [int] both;
+	both[$item[cocoa of youth].to_int()] = withMore;
+	both[$item[Hodgman's blanket].to_int()] = withMore;
+	int [int] owed = nwiExtraPromised(prizes, both);
+	check("two prizes promising the same item add up",
+		owed[$item[soda water].to_int()], 4);
+
+	// A ROW FOR A PRIZE THAT HAS LEFT THE SHELF COUNTS FOR NOTHING. Rows
+	// survive a shelf refresh on purpose, so an orphan is ordinary -- and a
+	// warning about a prize nobody can win is a warning that teaches hosts to
+	// ignore warnings.
+	nwi_extra [int] orphan;
+	orphan[$item[seal-clubbing club].to_int()] = withMore;
+	check("a row for a prize that is gone promises nothing",
+		count(nwiExtraPromised(prizes, orphan)), 0);
+
+	// --- And what the channel is told when the picks open ----------------------
+	//
+	// THE LOUDEST PLACE IN THE GAME, and the easiest one to leak a surprise
+	// from: these lines go to everybody about to choose, where the !shelf
+	// kmail only reaches whoever asked for it.
+
+	string [int] lines = nwiKindLinesOf(prizes, kinds);
+	// One line for all the mysteries, then one for each bonus. Here that is
+	// one mystery and one bonus, so two.
+	check("a shelf with both kinds says two things", count(lines), 2);
+	check("the mysteries come first",
+		lines[0].contains_text("MyStErY PrIzE"), true);
+	check("and they are counted as one",
+		lines[0].contains_text("Tonight we have a"), true);
+	check("by name", lines[0].contains_text("cocoa of youth"), true);
+	// THE ONE THING IT MUST NOT DO, in the one place everybody is listening.
+	check("and never by what is inside",
+		lines[0].contains_text("pair of ragged claws"), false);
+
+	check("then the bonus", lines[1].contains_text("BoNuS PrIzE"), true);
+	check("named", lines[1].contains_text("Hodgman\'s blanket"), true);
+	check("with what comes with it",
+		lines[1].contains_text("soda water (2)"), true);
+
+	// A SHELF LIKE EVERY SHELF BEFORE TODAY SAYS NOTHING NEW. Not an empty
+	// line, not a "no mystery prizes tonight" -- nothing at all, so a game
+	// played the old way is announced exactly as it used to be.
+	nwi_extra [int] nothingSet2;
+	check("a shelf with neither kind says nothing",
+		count(nwiKindLinesOf(prizes, nothingSet2)), 0);
+
+	// A ROW FOR A PRIZE THAT HAS LEFT THE SHELF IS NOT ANNOUNCED, for the
+	// reason nwiExtraPromised() does not count one: rows survive a shelf
+	// refresh on purpose, so an orphan is ordinary -- and a room told about a
+	// mystery nobody can pick is a room looking for it.
+	nwi_extra [int] gone;
+	gone[$item[seal-clubbing club].to_int()] = secret;
+	check("a row for a prize that is gone is not announced",
+		count(nwiKindLinesOf(prizes, gone)), 0);
+
+	// TWO MYSTERIES ARE ONE LINE, not two -- a mystery has nothing to say
+	// about itself beyond being one, so forty would be forty copies of the
+	// same sentence.
+	nwi_extra [int] two;
+	two[$item[cocoa of youth].to_int()] = secret;
+	two[$item[peace turkey outline].to_int()] = secret;
+	string [int] both2 = nwiKindLinesOf(prizes, two);
+	check("two mysteries are still one line", count(both2), 1);
+	check("and it counts them", both2[0].contains_text("2 MyStErY PrIzEs"),
+		true);
+	check("and names them both",
+		both2[0].contains_text("cocoa of youth")
+			&& both2[0].contains_text("peace turkey outline"), true);
+
+	// TWO BONUSES ARE TWO LINES, because each names different items -- and
+	// each is its own message, since a chat line has a length.
+	nwi_extra [int] twoBonus;
+	twoBonus[$item[cocoa of youth].to_int()] = withMore;
+	twoBonus[$item[peace turkey outline].to_int()] = withMore;
+	check("two bonuses are two lines",
+		count(nwiKindLinesOf(prizes, twoBonus)), 2);
+
+	// --- How a list of prizes is read out ---------------------------------------
+	//
+	// COwliCK\'s own format, 2026-12-09: "<itemA>(, <itemB>, & <itemC>)".
+	string [int] one;
+	one[0] = "A";
+	check("one name is itself", nwiJoinAmp(one), "A");
+	// Two join with "&" alone: "A, & B" is not a thing anybody writes.
+	string [int] pair2;
+	pair2[0] = "A";
+	pair2[1] = "B";
+	check("two join with an ampersand", nwiJoinAmp(pair2), "A & B");
+	string [int] three;
+	three[0] = "A";
+	three[1] = "B";
+	three[2] = "C";
+	check("three take the comma before it", nwiJoinAmp(three), "A, B, & C");
+	string [int] empty2;
+	check("none is nothing", nwiJoinAmp(empty2), "");
+
 	if (failures == 0) print("nwi_shelf: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
 }

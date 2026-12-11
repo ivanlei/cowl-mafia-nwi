@@ -543,6 +543,22 @@ nwi_move nwiPicksOpen() {
 		nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
 			nwiFill(nwiSayShelfOffer(), "command", nwiShelfCommand())));
 	}
+	// AND WHICH PRIZES ARE NOT WHAT THEY LOOK LIKE, last of all. COwliCK,
+	// 2026-12-09: "can we have the announce describe the bonus boxes and
+	// mystery boxes just after the !shelf announce is made?"
+	//
+	// OUTSIDE THE nwiShelfCommandOn() TEST ABOVE, deliberately. The offer is
+	// conditional because it asks the room to send something that nothing
+	// would answer with the tick clear; these lines ask for nothing. A host
+	// who has turned !shelf off still wants the room to know there are
+	// surprises on the shelf -- that is the half of it the kmail cannot do.
+	//
+	// EACH ITS OWN MESSAGE, because a chat line has a length and a shelf can
+	// carry several bonuses; joining them would be one line that KoL truncates
+	// rather than several it delivers.
+	foreach i, line in nwiKindLines() {
+		nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), line));
+	}
 	out.ok = true;
 	return out;
 }
@@ -829,6 +845,29 @@ nwi_move nwiTallyUp() {
 	return out;
 }
 
+// ONE WINNER AS AN ANNOUNCEMENT NAMES THEM, and the one place in the whole of
+// chat where a bonus is revealed.
+//
+// Built here rather than inline in nwiWinners() because a bonus has to appear
+// in BOTH announcements -- the bulk line and the one-a-message line the
+// scripted finish says (COwliCK, 2026-12-09, asked for both) -- and a rule
+// written twice is a rule that will be true in one place.
+//
+// A MYSTERY GETS NO FORM OF ITS OWN. It announces as its token like anything
+// else, which is exactly what keeps it a mystery: the reveal lives in the
+// kmail the winner opens and nowhere a channel can see it.
+string nwiWinnerPiece(nwi_extra [int] extras, string who, int prizeId) {
+	string named = nwiPrizeNameOf(prizeId);
+	string shown = nwiShown(who);
+	if ((extras contains prizeId) && extras[prizeId].kind == NWI_BONUS) {
+		return nwiFill(nwiFill(nwiFill(nwiSayWinnersEachBonus(),
+			"shown", shown), "item", named),
+			"bonus", nwiExtraList(extras[prizeId]));
+	}
+	return nwiFill(nwiFill(nwiSayWinnersEach(), "shown", shown),
+		"item", named);
+}
+
 // The winner list, as the host reads it: "WANTED POSTERS (winners): Tenon
 // (Extortion), Spile (Pair of Plants)..." -- the name and what they won, so
 // everybody can see the whole result at once.
@@ -852,12 +891,13 @@ nwi_move nwiWinners() {
 	// the announcement and not about what anybody is owed; the loop below is
 	// untouched and runs over the whole tally.
 	boolean [string] said = nwiAnnounced();
+	nwi_extra [int] bulkExtras = nwiExtras();
 	string list = "";
 	foreach i, who in got.winners {
 		if (said contains nwiAnnouncedKey("w", who)) continue;
 		if (list != "") list = list + ", ";
-		list = list + nwiShown(who) + " ("
-			+ nwiPrizeNameOf(got.won[who.to_lower_case()]) + ")";
+		list = list + nwiWinnerPiece(bulkExtras, who,
+			got.won[who.to_lower_case()]);
 	}
 	// NOTHING LEFT TO READ OUT IS NOT A REFUSAL. Every winner ticked means the
 	// host has already said all of it, and what remains of this move is the
@@ -963,6 +1003,71 @@ nwi_move nwiFinish() {
 // since being announced is a fact about the announcement and not about what
 // anybody is owed.
 //
+// SETTING WHAT A PRIZE REALLY IS -- normal, a mystery, or a bonus.
+//
+// `arg` is the shelf item's own id and `value` is the row as nwiExtraRow()
+// spells it, built by the console out of the boxes the host filled in. The
+// page sends what the control now reads rather than which way it went, the
+// same shape nwiSetInGame() and nwiMarkAnnounced() take.
+//
+// EVERYTHING IS CHECKED HERE AND NOT ONLY IN THE PAGE. A relay page is a
+// browser the host can have two of, left open across a reload, and holding a
+// stale list of what is on the shelf -- so the thing that writes the record is
+// where "is that prize still up?" and "can KoL mail that?" have to be asked.
+//
+// AN EMPTY MYSTERY IS REFUSED RATHER THAN SAVED AND WARNED ABOUT. COwliCK,
+// 2026-12-09: "we shouldn't let a mystery without a replacement item be
+// set/saved." A refusal means the state does not exist; a warning means every
+// reader downstream has to cope with it and the host has to notice a line.
+// nwiExtraRefusal() is the whole of that rule, and it is in nwi_extra.ash so
+// that it can be checked without a game.
+nwi_move nwiSetExtra(string id, string row) {
+	nwi_move out;
+	if (nwiPhase() == "idle" || nwiPhase() == "done") {
+		out.why = "there is no game to set a prize up in";
+		return out;
+	}
+	if (!id.is_integer()) {
+		out.why = "not a prize on the shelf";
+		return out;
+	}
+	int prizeId = id.to_int();
+
+	// IT HAS TO BE ON THE SHELF THIS GAME READ. A row for a prize nobody can
+	// win does nothing, and the one button this repository will not draw is
+	// one that does nothing -- so the move refuses rather than writing it.
+	nwi_prize [item] shelf = nwiShelf();
+	if (count(shelf) == 0) {
+		out.why = "read the prize shelf first";
+		return out;
+	}
+	item token = prizeId.to_item();
+	if (token == $item[none] || !(shelf contains token)) {
+		out.why = "that prize is not on the shelf this game read";
+		return out;
+	}
+
+	nwi_extra want = nwiExtraOf(row);
+	string no = nwiExtraRefusal(want);
+	if (no != "") {
+		out.why = no;
+		return out;
+	}
+
+	nwiWrite(nwiExtraKey(prizeId), nwiExtraRow(want));
+	out.ok = true;
+	string named = nwiItemName(token);
+	if (want.kind == NWI_MYSTERY) {
+		out.note = named + " is a mystery: " + nwiExtraList(want)
+			+ " goes instead";
+	} else if (want.kind == NWI_BONUS) {
+		out.note = named + " comes with " + nwiExtraList(want);
+	} else {
+		out.note = named + " is an ordinary prize again";
+	}
+	return out;
+}
+
 // THE KEY COMES FROM THE STATE, so this checks its prefix rather than its
 // content: the console is handed each row's key and hands that string straight
 // back. Everything is written under "announced:" whatever arrives, so a strange
@@ -1135,8 +1240,18 @@ nwi_move nwiCompleteStep() {
 			"item", nwiPrizeNameOf(step.what.to_int())),
 			"names", nwiShownJoined(got.pickedBy[step.what]));
 	} else if (step.kind == "winner") {
-		graf = nwiFill(nwiFill(nwiSayWinner(),
-			"item", nwiPrizeNameOf(got.won[step.what.to_lower_case()])),
+		// THE BONUS IS NAMED HERE TOO. This line and the bulk one above are
+		// the two ways a winner is read out, and a host who uses one never
+		// sees the other -- so a bonus revealed in only one of them would be
+		// a bonus half the games never mention. See nwiWinnerPiece().
+		int wonId = got.won[step.what.to_lower_case()];
+		nwi_extra [int] stepExtras = nwiExtras(rows);
+		string template = (stepExtras contains wonId)
+			&& stepExtras[wonId].kind == NWI_BONUS
+			? nwiFill(nwiSayWinnerBonus(), "bonus",
+				nwiExtraList(stepExtras[wonId]))
+			: nwiSayWinner();
+		graf = nwiFill(nwiFill(template, "item", nwiPrizeNameOf(wonId)),
 			"name", nwiShown(step.what));
 	} else if (step.kind == "thanks") {
 		graf = nwiSayThanks();

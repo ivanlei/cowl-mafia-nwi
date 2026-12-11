@@ -21,7 +21,8 @@ the same again at 25, 20, 15, 10 and 5 minutes and a final warning. Every line
 is a setting, so they are your words and not this script's.
 
 **Takes the signups.** Any PM while signups are open is somebody joining —
-there is no keyword to get wrong — and each one gets a `Confirmed` back.
+there is no keyword to get wrong — and each one gets a `Confirmed, <their
+name>` back, by the nickname where they have one.
 
 **Shows you what everybody wrote,** beside their name, with a tick that takes
 them off. That is the other half of having no keyword: a PM about a mall price
@@ -43,12 +44,51 @@ them better than it does.
 **Works out the game.** Who won what, and — the half you need for the story —
 who collided with whom on which item.
 
+**Lets a prize be something other than what it looks like.** Once the shelf is
+read, every prize on it has a three-way beside it — **Normal**, **Mystery**,
+**Bonus** — and the last two open a box where you name items out of your
+inventory, with a `+` for another:
+
+- a **mystery** sends those items *instead of* the prize. The white elephant,
+  the plain box, the thing on the shelf that is a stand-in: it stays in your
+  Display Case, and nothing said in any channel ever names what was really in
+  it. `!shelf` marks it `MyStErY GiFt` and the winner finds out when the kmail
+  arrives.
+- a **bonus** sends those items *as well as* the prize — the other nine pieces
+  of the outfit behind the hat. This one is meant to be picked for, so `!shelf`
+  marks it `BoNuS PrIzE` and names what comes with it, and both winner
+  announcements say it out loud.
+
+When the picks open, the channel is told what is on the shelf — one line for
+all the mysteries, then one for each bonus, straight after the `!shelf` offer:
+
+```
+Tonight we have 2 MyStErY PrIzEs! white elephant & plain brown wrapper are
+mystery prizes. If you win you'll be sent a surprise!
+hell's bells hat is a BoNuS PrIzE. If you win you'll also receive: hell's
+bells pants, hell's bells shoes
+```
+
+Either can be set from the shelf stage until the game ends, and either goes
+back to an ordinary prize by picking **Normal**. **Losers are told nothing**:
+a prize nobody won stays a mystery for good.
+
+Two things the box will not let you save, because the record should never hold
+either: a mystery or a bonus with nothing named in it, and an item KoL will not
+attach to a kmail — which is also why the suggestions leave those out rather
+than offering one that can only fail.
+
 **Sends the prizes.** Reading the winners out sends every prize with it, so the
 announcement and the handing-out are one press — the list it sends to is the
 tally it just read aloud. It takes each item out of the Display Case first, and
 falls back to a gift box when the winner is in Hardcore or Ronin, which is most
 of them. A winner it could not send to keeps a button of their own, and pressing
 the announcement again picks up whatever is left: nothing is ever sent twice.
+A prize with a mystery or a bonus on it goes in **one kmail** with everything
+else it owes — except that KoL takes eleven attachments at a time, so a
+ten-piece outfit bonus arrives as two messages. Nothing is wrong when that
+happens, and it is better heard here than from a winner who thinks half of it
+went missing.
 
 **And a send that fails says why, on the row.** Every refusal is written into
 the winner's own record, so the reason is still there after the next repaint,
@@ -126,7 +166,8 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiNicknames` | what the host calls people, `name=nick` separated by `\|`, set from the box beside each name on the roster **or by the player with `!nick`**. The last one written wins and neither outranks the other: a host types over a nickname they do not like, and a player types over one the host gave them. At most 20 characters. Every line the script says uses the nickname; it still PMs the real name. They outlive the game. |
 | `nwiPlayIn` | where the game is played: `talkie`, `clan` or `games` (default `talkie`). That channel hears everything — the roster, the pick instruction, nudges, kicks and the winners — and it is announced to whether or not its own tick is on. |
 | `nwiSayInTalkie`, `nwiSayInClan`, `nwiSayInGames` | whether each of the others hears the game **open, warn and close**, all on by default. They never hear the rest, which is no use to somebody reading a signpost. To run a game saying nothing in public, use `nwiDryRun` — there is always a channel the game is in. |
-| `nwiTalkieFrequency` | the number the other channels point people at (default `42`) |
+| `nwiTalkieFrequency` | the number the other channels point people at when the game is in /talkie (default `42`) |
+| `nwiSayOpenElsewhere`, `nwiSayWarningElsewhere` | the signpost the other channels get. `<channel>` is **where the game is played** — `/games`, or `/talkie 42` with its frequency. These used to write `/talkie <freq>` out by hand, which named the wrong room for any host playing somewhere else: a game in /games was announced in /talkie as being in /talkie. `<freq>` is still filled, so a host who has already reworded them keeps what they wrote. |
 | `nwiAnnounceEvery` | how often to say it again while signups run, in minutes (default `5`). The rungs are worked out from the signup window: 30 and 5 gives 25, 20, 15, 10, 5, and 3 and 1 gives 2, 1. `0` leaves only the final warning. |
 | `nwiAutoClose` | whether the page closes signups itself when the time is up (default on). The warnings are not optional and always go. |
 | `nwiDryRun` | print instead of sending |
@@ -139,12 +180,19 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayNickSet` | the answer to `!nick <name>`. `<nickname>` is what was **stored**, not what was typed, so somebody who asked for something too long reads back what they actually got. |
 | `nwiSayNickCleared` | the answer to a bare `!nick`, which forgets the nickname — the same thing an empty box on the console does. |
 | `nwiSayNickTaken` | the answer to a nickname that is somebody's real name. A player may not take another player's KoL name or yours — a nickname is what you say out loud all evening, and one player answering to another's name is a prize read out to the wrong person. Their own name is theirs, and your own box on the console is not checked: you are the one reading the names out. |
+| `nwiSayConfirmed` | the answer to a signup from somebody the script already knows what to call: `Confirmed, <shown>`. `<shown>` is the nickname where they have one and their KoL name where they do not. |
 | `nwiSayConfirmedNick` | the answer to a signup from somebody who has no nickname yet, while `!nick` is on: `Confirmed, <name>. If you'd like me to call you by a nickname reply !nick YourNickName`. Somebody who already has one gets `nwiSayConfirmed` — there is nothing in it for them to decide. |
 | `nwiSayAdded`, `nwiSayAddedNick` | what a player you typed in is told before the picks open, with and without the nickname offer. `<channel>` is where the game is played, and its frequency when that is /talkie. |
 | `nwiSayAddedLate` | and what they are told once the picks are open, which is the shelf and a pick rather than where to listen. |
 | `nwiSayShelfOffer` | said straight after the pick instruction, when `!shelf` is on: `PM me !shelf for a kmail with the prize shelf contents.` |
 | `nwiCompleteGapSeconds` | how far apart the scripted finish says its lines (default `30`). Its own number rather than `nwiSendGapSeconds`, which is the floor under everything: the reason to pace the finish is that a room is reading it. |
 | `nwiSayLoser`, `nwiSayWinner`, `nwiSayThanks` | the three lines that finish says — `<item>: <names>` for a prize nobody got, `<item> <name>` for a winner, and the thank-you. |
+| `nwiSayWinnerBonus` | the same per-winner line for a prize with a bonus on it, with `<bonus>` for what comes with it. A mystery uses `nwiSayWinner` like any other prize — that is the point of it. |
+| `nwiSayWinnersEach`, `nwiSayWinnersEachBonus` | one winner's piece of the bulk **Announce winners** line, without and with a bonus. `<shown>` is the nickname, `<item>` the prize, `<bonus>` what comes with it. |
+| `nwiSayShelfMystery`, `nwiSayShelfBonus` | how `!shelf` marks the two kinds — `MyStErY GiFt` and `BoNuS PrIzE: <bonus>` — in your words and your capitals. |
+| `nwiSayMysteries`, `nwiSayMysteryOne` | the line that tells the channel how many mysteries are on the shelf, for several and for one. Two settings rather than a `<count>` you have to get the grammar of: `1 MyStErY PrIzEs` is the sort of thing nobody notices until it is in a channel. `<items>` is their names, joined `A`, `A & B`, `A, B, & C`. |
+| `nwiSayBonusPrize` | the line that tells the channel about one bonus prize, said once for each. `<item>` is the prize, `<bonus>` what comes with it. |
+| `nwiPrizeNoteMystery` | the note in a mystery winner's kmail, which is where the reveal lives: `Surprise! There was <items> inside your <prize>.` A bonus keeps `nwiPrizeNote`, since the announcement already said what was coming. |
 | `nwiSayPickSeveral`, `nwiSayPickNear`, `nwiSayPickNearOne`, `nwiSayPickNoneClose` | the three ways a pick is refused: several prizes matched, nothing matched but something is close (one, or more than one), nothing close at all. **None of them asks a question.** The near lines used to read `Did you mean X or Y?`, and players answered `Yes` — which a matcher that reads item names can only refuse. Each one names what it found and says what to send. |
 | `nwiSay…` | every line it says, in your words |
 

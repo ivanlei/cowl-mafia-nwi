@@ -62,11 +62,12 @@ boolean nwiNickOffer(string player) {
 
 // WHAT A SIGNUP IS ANSWERED WITH, which is two lines rather than one.
 //
-// "Confirmed" is the whole of the right answer to somebody who already has a
-// nickname: there is nothing in it for them to decide. For everybody else the
-// signup is the one moment they are certain to read something from the host, so
-// it is where the offer belongs -- and that line names them, because it is a
-// sentence now and not a word.
+// "Confirmed, <shown>" is the whole of the right answer to somebody who already
+// has a nickname: there is nothing in it for them to decide, and the script
+// already knows what to call them. For everybody else the signup is the one
+// moment they are certain to read something from the host, so it is where the
+// offer of a nickname belongs -- and that line names them by the only name it
+// has, which is the one they PM'd from.
 //
 // ONLY WHILE THE COMMAND IS ON. With the tick clear !nick is not a command at
 // all -- the message falls through and is read as a signup or a pick (see
@@ -79,7 +80,8 @@ boolean nwiNickOffer(string player) {
 // thing a session-less test can call -- the split here buys one call to read
 // rather than a branch in the middle of nwiBotSignup().
 string nwiConfirmLine(string player) {
-	if (!nwiNickOffer(player)) return nwiSayConfirmed();
+	if (!nwiNickOffer(player))
+		return nwiFill(nwiSayConfirmed(), "shown", nwiShown(player));
 	return nwiFill(nwiFill(nwiSayConfirmedNick(), "name", player),
 		"command", nwiNickCommand());
 }
@@ -275,7 +277,10 @@ nwi_late nwiBotLateJoin(string sender, string said) {
 //
 // TAKES THE SHELF, NOT A LIST ALREADY JOINED, since it now needs the same
 // prizes said two ways and a joined string cannot be taken apart again.
-void nwiMailShelf(string who, nwi_prize [item] shelf) {
+// THE EXTRAS ARE GIVEN rather than read in here, so that a test can word a
+// shelf with a mystery on it without a game to hold the rows -- the same split
+// nwiShelfListOf and nwiPrizeCountOf keep.
+void nwiMailShelf(string who, nwi_prize [item] shelf, nwi_extra [int] extras) {
 	// ROOM FOR THE WORDS AROUND IT. The template carries a sentence and the
 	// shelf's name, and a split list carries "(2 of 3)" as well, so the
 	// entries get what is left of KoL's 2000 rather than all of it. Measured
@@ -288,7 +293,7 @@ void nwiMailShelf(string who, nwi_prize [item] shelf) {
 	string empty = nwiFill(said, "items", "");
 	int room = NWI_KMAIL - empty.length() - 16;
 
-	string [int] parts = nwiChunk(nwiShelfListOf(shelf, "\n"), room, "\n");
+	string [int] parts = nwiChunk(nwiShelfListOf(shelf, extras, "\n"), room, "\n");
 	foreach i, chunk in parts {
 		// A LINE OF ITS OWN FOR THE FIRST PRIZE TOO. The template reads "On
 		// the shelf marked <shelf>: <items>", so without this the first name
@@ -308,6 +313,14 @@ void nwiMailShelf(string who, nwi_prize [item] shelf) {
 		// player should still get what there is.
 		if (!nwiKmail(who, body)) nwiSayTo(who, flat);
 	}
+}
+
+// WHATEVER THE GAME SAYS, for the two callers that have no extras in hand: the
+// !shelf handler and the gCLI's `nwi shelfmail`. With no game running
+// nwiExtras() answers an empty map, so `nwi shelfmail` outside a game words
+// the shelf exactly as it always did.
+void nwiMailShelf(string who, nwi_prize [item] shelf) {
+	nwiMailShelf(who, shelf, nwiExtras());
 }
 
 // --- Calling yourself something ------------------------------------------------
