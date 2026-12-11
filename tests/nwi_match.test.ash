@@ -192,7 +192,8 @@ void main() {
 	// line that goes with a rejection is the last thing that should stop.
 	check("but it is still told what was nearly meant",
 		nwiNearText(nwiMatch("earthenwaer muffin tin", strict).near),
-		"Did you mean earthenware muffin tin?");
+		"The closest I have is earthenware muffin tin. Send that name if it is"
+		+ " the one you want.");
 	check("and the exact rungs are untouched",
 		nwiMatch("cocoa of youth", strict).what.to_string(), "cocoa of youth");
 
@@ -211,20 +212,45 @@ void main() {
 	//
 	// A list, and the last one takes the "or": three of these used to read
 	// "A or B or C".
+	//
+	// AND NOT ONE OF THEM IS A QUESTION, which is the thing this block is
+	// really pinning now. These lines read "Did you mean X or Y?" until
+	// 2026-12-11, and players answered them -- "Yes", "No" -- to a matcher
+	// that can read nothing but item names. Every sentence here has to say
+	// what to SEND, so a reply to it is a pick or nothing.
 
 	string [int] one;
 	one[0] = "breakfast mess";
-	check("one is a question", nwiNearText(one), "Did you mean breakfast mess?");
+	check("one is named, not asked about", nwiNearText(one),
+		"The closest I have is breakfast mess. Send that name if it is the one"
+		+ " you want.");
 	string [int] two;
 	two[0] = "Uncle Buck"; two[1] = "breakfast mess";
 	check("two take an or", nwiNearText(two),
-		"Did you mean Uncle Buck or breakfast mess?");
+		"The closest I have are Uncle Buck or breakfast mess. Send the name of"
+		+ " the one you want.");
 	string [int] three;
 	three[0] = "Uncle Buck"; three[1] = "breakfast mess"; three[2] = "R'lyeh";
 	check("three take commas and one or", nwiNearText(three),
-		"Did you mean Uncle Buck, breakfast mess or R'lyeh?");
+		"The closest I have are Uncle Buck, breakfast mess or R'lyeh. Send the"
+		+ " name of the one you want.");
 	string [int] none;
 	check("none says nothing", nwiNearText(none), "");
+
+	// THE WHOLE REFUSAL, as a player reads it, with no question mark anywhere
+	// in it. Checked on the sentence rather than on the pieces: the wrapper and
+	// the suggestion are two settings, and a question mark reappearing in
+	// either of them is the fault worth catching.
+	// Hand-built rather than matched, so the sentence under test does not
+	// depend on where the typo rungs happen to be set by the block above.
+	nwi_match nearMiss;
+	nearMiss.near = two;
+	string nearSaid = nwiPickRefusal(nearMiss, 12);
+	check("the refusal names the closest",
+		nearSaid.contains_text("Uncle Buck or breakfast mess"), true);
+	check("and still says it did not find the pick",
+		nearSaid.contains_text("couldn't find"), true);
+	check("and asks the player nothing", nearSaid.contains_text("?"), false);
 
 	// --- Several is not none ---------------------------------------------------
 	//
@@ -248,6 +274,10 @@ void main() {
 	check("naming them", saidBack.contains_text("jumping bean burrito"), true);
 	check("and does not claim it found nothing",
 		saidBack.contains_text("couldn't find"), false);
+	// "... Which one?" invited exactly the reply this matcher cannot read.
+	check("and asks the player nothing", saidBack.contains_text("?"), false);
+	check("it says what to send instead",
+		saidBack.contains_text("Send the name of the one you want"), true);
 
 	// --- Nothing close still says something -------------------------------------
 	//

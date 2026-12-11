@@ -193,6 +193,7 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayMysteries`, `nwiSayMysteryOne` | the line that tells the channel how many mysteries are on the shelf, for several and for one. Two settings rather than a `<count>` you have to get the grammar of: `1 MyStErY PrIzEs` is the sort of thing nobody notices until it is in a channel. `<items>` is their names, joined `A`, `A & B`, `A, B, & C`. |
 | `nwiSayBonusPrize` | the line that tells the channel about one bonus prize, said once for each. `<item>` is the prize, `<bonus>` what comes with it. |
 | `nwiPrizeNoteMystery` | the note in a mystery winner's kmail, which is where the reveal lives: `Surprise! There was <items> inside your <prize>.` A bonus keeps `nwiPrizeNote`, since the announcement already said what was coming. |
+| `nwiSayPickSeveral`, `nwiSayPickNear`, `nwiSayPickNearOne`, `nwiSayPickNoneClose` | the three ways a pick is refused: several prizes matched, nothing matched but something is close (one, or more than one), nothing close at all. **None of them asks a question.** The near lines used to read `Did you mean X or Y?`, and players answered `Yes` — which a matcher that reads item names can only refuse. Each one names what it found and says what to send. |
 | `nwiSay…` | every line it says, in your words |
 
 ## Letting it finish
@@ -255,8 +256,8 @@ nwi testpick turtle pheromone  what a player typing that would be told
 the same splitting across kmails if the list is long. `testpick` is the pick
 path with the writing taken out — it runs the real matcher against the real
 shelf and prints the reply, including which way it matched (exact, alias,
-substring or typo) and, when it refuses, the "did you mean" list the player
-would get. That is the cheap way to find out that two prizes on the shelf are
+substring or typo) and, when it refuses, the list of the closest prizes the
+player would get. That is the cheap way to find out that two prizes on the shelf are
 indistinguishable before forty people are typing.
 
 ## Looking back
