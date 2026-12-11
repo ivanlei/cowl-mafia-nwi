@@ -363,9 +363,11 @@ int nwiTypoMax() {
 	return nwiPrefInt("nwiTypoMax", 4);
 }
 
-// How many shelf items a rejection names: "Did you mean X or Y?". The whole
-// value of matching against a shelf rather than the item database is that a
-// list this short can be asked about, so the number is small on purpose.
+// How many shelf items a rejection names: "The closest I have are X or Y."
+// The whole value of matching against a shelf rather than the item database is
+// that a list this short can be named at all, so the number is small on
+// purpose -- and small enough that naming them is an answer rather than a
+// second puzzle.
 int nwiNearCount() {
 	return nwiPrefInt("nwiNearCount", 2);
 }
@@ -705,9 +707,43 @@ string nwiSayPickUnmatched() {
 // WHEN IT FOUND SEVERAL, which is not the same as finding none and must not
 // read like it. "bean burrito" on a shelf holding three of them was told the
 // script couldn't find it. <items> is the list, <n> how many.
+//
+// NOT A QUESTION, which this ended on ("... Which one?") until 2026-12-11.
+// Every reply a player sends is read as a pick, and a question invites one
+// that is not a pick: hosts watched players answer "Yes" and "No" to these
+// lines and get a refusal back, because a confirmation is not an item name and
+// there is nothing here that could take one. A sentence saying WHAT TO SEND
+// cannot be answered wrongly. See nwiSayPickNear() below.
 string nwiSayPickSeveral() {
 	return nwiPref("nwiSayPickSeveral",
-		"There are <n> of those on the shelf: <items>. Which one?");
+		"There are <n> of those on the shelf: <items>. Send the exact name of"
+		+ " the one you want.");
+}
+
+// THE NEAREST FEW, named rather than asked about. <items> is the list.
+//
+// A SETTING AT LAST: this was the one line in the game whose wording lived in
+// code, hard-coded in nwi_match.ash as "Did you mean X or Y?" -- so the host
+// whose players were answering it could not reword it, which is the whole
+// reason every other line here is a preference.
+//
+// AND NOT A QUESTION. "Did you mean X?" is a yes-or-no question asked by
+// something that can only read item names, and players answered it the way
+// anybody would. Naming the closest and saying what to send with it gives them
+// the same information and nothing to say Yes to.
+//
+// ONE IS ITS OWN LINE, the same split nwiSayMysteryOne() and
+// nwiSayConfirmedNick() make: with a single suggestion "send the exact name of
+// the one you want" is a choice between one thing, and the shorter sentence is
+// the one a player reads.
+string nwiSayPickNear() {
+	return nwiPref("nwiSayPickNear",
+		"The closest I have are <items>. Send the exact name of the one you want.");
+}
+
+string nwiSayPickNearOne() {
+	return nwiPref("nwiSayPickNearOne",
+		"The closest I have is <items>. Send that name if it is the one you want.");
 }
 
 // WHEN NOTHING IS CLOSE, and the old answer was nothing at all. <command> is

@@ -145,6 +145,7 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayShelfOffer` | said straight after the pick instruction, when `!shelf` is on: `PM me !shelf for a kmail with the prize shelf contents.` |
 | `nwiCompleteGapSeconds` | how far apart the scripted finish says its lines (default `30`). Its own number rather than `nwiSendGapSeconds`, which is the floor under everything: the reason to pace the finish is that a room is reading it. |
 | `nwiSayLoser`, `nwiSayWinner`, `nwiSayThanks` | the three lines that finish says — `<item>: <names>` for a prize nobody got, `<item> <name>` for a winner, and the thank-you. |
+| `nwiSayPickSeveral`, `nwiSayPickNear`, `nwiSayPickNearOne`, `nwiSayPickNoneClose` | the three ways a pick is refused: several prizes matched, nothing matched but something is close (one, or more than one), nothing close at all. **None of them asks a question.** The near lines used to read `Did you mean X or Y?`, and players answered `Yes` — which a matcher that reads item names can only refuse. Each one names what it found and says what to send. |
 | `nwiSay…` | every line it says, in your words |
 
 ## Letting it finish
@@ -207,8 +208,8 @@ nwi testpick turtle pheromone  what a player typing that would be told
 the same splitting across kmails if the list is long. `testpick` is the pick
 path with the writing taken out — it runs the real matcher against the real
 shelf and prints the reply, including which way it matched (exact, alias,
-substring or typo) and, when it refuses, the "did you mean" list the player
-would get. That is the cheap way to find out that two prizes on the shelf are
+substring or typo) and, when it refuses, the list of the closest prizes the
+player would get. That is the cheap way to find out that two prizes on the shelf are
 indistinguishable before forty people are typing.
 
 ## Looking back

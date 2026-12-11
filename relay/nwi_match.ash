@@ -23,9 +23,9 @@
 // by; and a match outside the shelf can name something the host has not got to
 // give, which is a prize that cannot be sent after the game is over.
 //
-// Forty candidates is also what makes the matcher EXPLAINABLE. It can say "did
-// you mean X or Y?" because it knows the whole set. Against the database it
-// could only guess.
+// Forty candidates is also what makes the matcher EXPLAINABLE. It can say "the
+// closest I have are X and Y" because it knows the whole set. Against the
+// database it could only guess.
 //
 // AND EVERY MATCH IS SAID BACK. However it was reached, the player is PM'd the
 // item as this read it, so a wrong match is caught by them and not by the
@@ -355,9 +355,14 @@ string nwiOrList(string [int] names) {
 	return list;
 }
 
+// NAMED, NOT ASKED ABOUT. This was "Did you mean X or Y?" -- a yes-or-no
+// question from something that can read nothing but item names, and players
+// answered it with "Yes". The wording is nwiSayPickNear()'s now, like every
+// other line the game says; the one-suggestion case has its own.
 string nwiNearText(string [int] near) {
 	if (count(near) == 0) return "";
-	return "Did you mean " + nwiOrList(near) + "?";
+	string line = count(near) == 1 ? nwiSayPickNearOne() : nwiSayPickNear();
+	return nwiFill(line, "items", nwiOrList(near));
 }
 
 // What to say when a pick was not taken, which is three different sentences.
