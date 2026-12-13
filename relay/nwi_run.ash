@@ -16,6 +16,7 @@
 
 import <nwi_bot.ash>
 import <nwi_prizes.ash>
+import <nwi_ewi.ash>
 
 record nwi_move {
 	boolean ok;
@@ -90,6 +91,30 @@ string nwiJoinAnd(string [int] names) {
 		if (i == 0) out = name;
 		else if (i == n - 1) out = out + " and " + name;
 		else out = out + ", " + name;
+		i = i + 1;
+	}
+	return out;
+}
+
+// THE SAME AGAIN, WITH EVERYBODY'S NUMBER BESIDE THEM: "Spile (1), Tenon (2)
+// & Dowel (3)".
+//
+// FOR THE ONE LINE IN THE REPOSITORY WHOSE NEXT SENTENCE IS A NUMBER.
+// Everybody Wins It reads the contenders for a prize out and then, a minute
+// later, says which number the die gave -- and a room that was never told
+// whose number was whose has to be told the answer twice. Ampersand rather
+// than "and" before the last, matching nwiJoinAmp() in nwi_shelf.ash, which is
+// what the other read-aloud list of names already uses.
+string nwiJoinNumbered(string [int] names) {
+	int n = count(names);
+	if (n == 0) return "";
+	string out = "";
+	int i = 0;
+	foreach j, name in names {
+		string piece = name + " (" + (i + 1) + ")";
+		if (i == 0) out = piece;
+		else if (i == n - 1) out = out + " & " + piece;
+		else out = out + ", " + piece;
 		i = i + 1;
 	}
 	return out;
@@ -171,9 +196,18 @@ nwi_move nwiOpen(int minutes) {
 	if (nwiTalkieInUse()) {
 		nwiMoveSaid(out, nwiSayRaw("/kenneth " + nwiTalkieFrequency()));
 	}
-	nwiMoveSaid(out, nwiAnnounce(nwiSayOpen(), nwiSayOpenElsewhere()));
+	// WHICH GAME'S WORDS. nwiStart() has just written the `mode` row off the
+	// preference, and from here to the end of this game nothing asks the
+	// preference again -- see nwiMode() in nwi_prefs.ash. Chosen at the call
+	// site rather than hidden in a wrapper, because a host reading this file
+	// should be able to see that there are two sets of words and which one a
+	// line comes from.
+	boolean ewi = nwiEwi();
+	nwiMoveSaid(out, nwiAnnounce(
+		ewi ? nwiSayEwiOpen() : nwiSayOpen(),
+		ewi ? nwiSayEwiOpenElsewhere() : nwiSayOpenElsewhere()));
 	out.ok = true;
-	out.note = "game " + id;
+	out.note = (ewi ? "Everybody Wins It " : "") + "game " + id;
 	return out;
 }
 
@@ -320,8 +354,11 @@ nwi_move nwiWarn(int minutes) {
 		// true again, and leaving one unmarked would offer it after the final
 		// warning had already gone out.
 		foreach i, rung in nwiLadderRungs() nwiWrite("warned:" + rung, "yes");
-		nwiMoveSaid(out, nwiAnnounce(nwiSayFinal(),
-			nwiFill(nwiSayWarningElsewhere(), "when", "Final")));
+		boolean ewiFinal = nwiEwi();
+		nwiMoveSaid(out, nwiAnnounce(
+			ewiFinal ? nwiSayEwiFinalWarning() : nwiSayFinal(),
+			nwiFill(ewiFinal ? nwiSayEwiWarningElsewhere()
+				: nwiSayWarningElsewhere(), "when", "Final")));
 		out.ok = true;
 		out.note = "final warning";
 		return out;
@@ -340,9 +377,14 @@ nwi_move nwiWarn(int minutes) {
 		if (rung > minutes) nwiWrite("warned:" + rung, "yes");
 	}
 	string word = nwiWarningWord(minutes);
+	// WHICH GAME'S WORDS, the same choice nwiOpen() makes and for its reason.
+	// `ewiRung` rather than `ewi`: an ASH switch is one scope and so is a
+	// function, and the final-warning branch above has already declared one.
+	boolean ewiRung = nwiEwi();
 	nwiMoveSaid(out, nwiAnnounce(
-		nwiFill(nwiSayWarning(), "when", word),
-		nwiFill(nwiSayWarningElsewhere(), "when", word)));
+		nwiFill(ewiRung ? nwiSayEwiWarning() : nwiSayWarning(), "when", word),
+		nwiFill(ewiRung ? nwiSayEwiWarningElsewhere()
+			: nwiSayWarningElsewhere(), "when", word)));
 	out.ok = true;
 	out.note = word + " warning";
 	return out;
@@ -359,7 +401,12 @@ nwi_move nwiClose() {
 	// EVERY TICKED CHANNEL, like opening. The signpost channels were told the
 	// game had started and then never told it had stopped, so anybody arriving
 	// in /games after this was reading an invitation that had expired.
-	nwiMoveSaid(out, nwiAnnounce(nwiSayClosed(), nwiSayClosedElsewhere()));
+	// `nwiSayClosed()` IS SHARED: "Signups are now CLOSED." is true in both
+	// games and names neither. Only the signpost names the game, because in a
+	// channel that is not where the game is it has to -- see
+	// nwiSayClosedElsewhere().
+	nwiMoveSaid(out, nwiAnnounce(nwiSayClosed(),
+		nwiEwi() ? nwiSayEwiClosedElsewhere() : nwiSayClosedElsewhere()));
 	out.ok = true;
 	out.note = nwiPlayerCount() + " players";
 	return out;
@@ -525,8 +572,13 @@ nwi_move nwiPicksOpen() {
 	// across several messages, and the instruction has to be the last thing
 	// said rather than something buried above the names.
 	nwiMoveSaid(out, nwiRosterLine());
+	// THE ONE LINE OF THE TWO GAMES THAT CANNOT BE SHARED. Nobody Wants It's
+	// asks for the name of an item and explains that two askers means nobody
+	// gets it; Everybody Wins It's asks for several names in an order and
+	// promises that everybody wins. See nwiSayEwiPicks().
 	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
-		nwiFill(nwiSayPicks(), "shelf", nwiShelfName())));
+		nwiFill(nwiEwi() ? nwiSayEwiPicks() : nwiSayPicks(),
+			"shelf", nwiShelfName())));
 	// AND THE WHOLE LIST IS ONE MESSAGE AWAY, said straight behind the
 	// instruction.
 	//
@@ -833,12 +885,36 @@ nwi_move nwiTallyUp() {
 		out.why = "cannot close picks from " + nwiPhase();
 		return out;
 	}
-	nwi_tally got = nwiTally();
 	// AFTER the advance, so a line only goes out if the picks really closed:
 	// nwiAdvance() refuses from the wrong phase and this returns above it.
 	// Said rather than announced, and said before the winners -- see
-	// nwiSayPicksClosed().
+	// nwiSayPicksClosed(). The line itself names neither game and is shared.
 	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), nwiSayPicksClosed()));
+	if (nwiEwi()) {
+		// STRAIGHT ON TO `prizes`, where the rounds run. `tally` is the stage
+		// for reading a Nobody Wants It tally and deciding what to say about
+		// it, and this game has no such moment -- its reading out IS the
+		// giving out, a prize at a time. The same step nwiComplete() makes,
+		// for the same reason.
+		boolean moved = nwiAdvance("prizes");
+		string [string] rows = nwiRead();
+		out.ok = true;
+		out.note = count(nwiEwiPlaying(rows)) + " players, "
+			+ count(nwiEwiLeftovers(rows)) + " prizes"
+			+ (nwiEwiEnoughPrizes(rows) ? "" : " -- NOT enough to go round");
+		// SAID IF IT DID NOT TAKE, which nwiWinners() does not bother with
+		// because `prizes` is where it was going anyway. Here it is where the
+		// whole game happens: a host left in `tally` would see no round
+		// buttons at all (they are drawn for `prizes` only) and nothing
+		// anywhere saying why. The picks ARE closed and the line did go out,
+		// so this is a note and not a refusal.
+		if (!moved) {
+			out.note = out.note + " -- but the game is stuck in " + nwiPhase()
+				+ ": the rounds run from `prizes`";
+		}
+		return out;
+	}
+	nwi_tally got = nwiTally();
 	out.ok = true;
 	out.note = count(got.winners) + " winners, " + count(got.contested)
 		+ " item(s) nobody gets";
@@ -875,6 +951,14 @@ nwi_move nwiWinners() {
 	nwi_move out;
 	if (nwiPhase() != "tally" && nwiPhase() != "prizes") {
 		out.why = "the winners are read out after the picks close";
+		return out;
+	}
+	// NOT THIS GAME'S SHAPE. Everybody Wins It has no moment where the whole
+	// result exists and nothing has been said: its winners are announced one
+	// at a time as each prize is given out. Refused rather than left to answer
+	// "nobody won anything" off a tally of picks that game never wrote.
+	if (nwiEwi()) {
+		out.why = "Everybody Wins It reads its winners out a round at a time";
 		return out;
 	}
 	nwi_tally got = nwiTally();
@@ -966,13 +1050,24 @@ nwi_move nwiSendOne(string player) {
 		out.why = "prizes go out after the winners are read";
 		return out;
 	}
-	nwi_tally got = nwiTally();
 	string key = player.to_lower_case();
-	if (!(got.won contains key)) {
+	// WHICH GAME SAYS WHAT THEY WON. The row's own Send button is what picks
+	// up a prize whose first send failed, and that has to work in both games
+	// -- a kmail refused because the item had been taken out of the case by
+	// hand is the commonest thing that goes wrong on a prize night.
+	int owed = 0;
+	if (nwiEwi()) {
+		int [string] won = nwiEwiWonBy(nwiRead());
+		if (won contains key) owed = won[key];
+	} else {
+		nwi_tally got = nwiTally();
+		if (got.won contains key) owed = got.won[key];
+	}
+	if (owed == 0) {
 		out.why = player + " did not win anything";
 		return out;
 	}
-	nwi_sent sent = nwiSendPrize(player, got.won[key]);
+	nwi_sent sent = nwiSendPrize(player, owed);
 	out.ok = sent.ok;
 	out.why = sent.why;
 	out.note = sent.ok ? ("sent " + sent.what + " to " + player) : "";
@@ -1132,6 +1227,14 @@ nwi_move nwiComplete() {
 	}
 	if (nwiCompleting(nwiRead())) {
 		out.why = "the script is already finishing this game";
+		return out;
+	}
+	// AND NOT FOR THE OTHER GAME. Every line this run says comes out of
+	// nwiTally() -- the collisions, then the winners -- and an Everybody Wins
+	// It record holds neither. Its own finish is the host pressing through the
+	// rounds, which is what COwliCK asked for.
+	if (nwiEwi()) {
+		out.why = "Everybody Wins It is finished a round at a time";
 		return out;
 	}
 	// STRAIGHT TO `prizes`, because the first thing a step does after an
@@ -1307,5 +1410,299 @@ nwi_move nwiCompleteStep() {
 		+ (step.kind == "thanks"
 			? "thanked everybody -- game " + nwiGameId() + " closed"
 			: left + " line(s) still to say");
+	return out;
+}
+
+// --- Everybody Wins It, a round at a time --------------------------------------
+//
+// THE HOST DRIVES EVERY STEP OF THIS, which is the opposite of the scripted
+// finish above and is COwliCK's own answer, 2026-12-13: "the host drives the
+// start of each round and each new prize within a round with buttons. that
+// allows lots of in chat banter." So there is a press per round and a press
+// per prize, and the only thing on a clock is the pause inside a roll.
+//
+// IT ALL HAPPENS INSIDE `prizes`, and NWI_STAGES is untouched. That stage
+// already means "prizes may be sent", which is exactly what every one of these
+// does; a `rounds` stage of its own would have renumbered nwiStageIndex() for
+// Nobody Wants It as well, for nothing.
+//
+// THE WON: ROW IS WRITTEN BEFORE THE LINE GOES OUT, every time, which is
+// nwiSendPrize()'s discipline and is here for its reason: a send can take the
+// response with it (see nwiMoveParked), and a prize that went out with no
+// record of who won it is a prize the next press would award again.
+
+// WHY A GAME MIGHT NOT BE READY FOR ITS ROUNDS. One function because three
+// moves ask it and a rule written three times is a rule that will be true in
+// two places.
+string nwiEwiNotReady(string [string] rows) {
+	if (!nwiEwi(rows)) return "this is a Nobody Wants It game";
+	if (nwiPhase() != "prizes") return "the rounds run once the picks are closed";
+	nwi_roll pending = nwiEwiPending(rows);
+	if (pending.what != 0) {
+		// EVERYTHING WAITS ON A ROLL. The room has been told four names and
+		// is waiting for a die; a second announcement on top of that is the
+		// one thing a minute-long pause cannot survive.
+		return "the roll for " + nwiPrizeNameOf(pending.what)
+			+ " has not been revealed yet";
+	}
+	return "";
+}
+
+// OPENING A ROUND.
+//
+// Refused while anybody in the game has not sent a readable list -- COwliCK,
+// 2026-12-13, asked whether the rounds should start then: "no, the rounds
+// don't start then". They cannot win anything, so a game that began without
+// them would be a game that cannot come true to its name. The refusal names
+// them, because the host's answer is either to wait or to take them off.
+nwi_move nwiEwiBeginRound() {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	out.why = nwiEwiNotReady(rows);
+	if (out.why != "") return out;
+	if (nwiEwiRoundLive(rows)) {
+		out.why = "round " + nwiEwiRound(rows) + " still has prizes to give out";
+		return out;
+	}
+	string [int] missing = nwiMissing(rows);
+	if (count(missing) > 0) {
+		out.why = "still to send a list: " + nwiJoinNames(nwiShownAll(missing));
+		return out;
+	}
+	int next = nwiEwiNextRound(rows);
+	if (next == 0) {
+		out.why = "every list is used up -- the final round is what is left";
+		return out;
+	}
+	nwiWrite("round", next.to_string());
+
+	// SAID ONLY IF THE ROUND HAS A SOLE WINNER IN IT. COwliCK, 2026-12-13:
+	// "if nobody won a round via being the sole picker, then don't announce
+	// winners, move to rolls." The line is about winners, so a round that
+	// opens straight onto a roll has nothing to put it in front of -- and the
+	// round still opens, which is why this is a line and not a refusal.
+	string [string] choices = nwiEwiChoices(rows, next);
+	int sole = 0;
+	int rolls = 0;
+	foreach at, who in choices {
+		if (count(who.split_string(",")) == 1) sole = sole + 1;
+		else rolls = rolls + 1;
+	}
+	if (sole > 0) {
+		nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(),
+			nwiFill(nwiSayEwiRound(), "round", next.to_string())));
+	}
+	out.ok = true;
+	out.note = "round " + next + ": " + sole + " to announce, " + rolls
+		+ " to roll for";
+	return out;
+}
+
+// ONE WINNER, NOBODY ELSE AT THIS RANK. The prize goes out behind the line,
+// which is the shape every announcement in this file has.
+nwi_move nwiEwiAward(string arg) {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	out.why = nwiEwiNotReady(rows);
+	if (out.why != "") return out;
+	if (!arg.is_integer()) {
+		out.why = "which prize?";
+		return out;
+	}
+	int what = arg.to_int();
+	string [int] contenders = nwiEwiContenders(rows, what);
+	if (count(contenders) != 1) {
+		out.why = count(contenders) == 0
+			? nwiPrizeNameOf(what) + " is not in play"
+			: count(contenders) + " players want " + nwiPrizeNameOf(what)
+				+ " -- that one is a roll";
+		return out;
+	}
+	string key = contenders[0];
+	string who = nwiEwiNameOf(rows, key);
+
+	nwi_won won;
+	won.player = key;
+	won.round = nwiEwiFinal(rows) ? 0 : nwiEwiRound(rows);
+	won.how = "sole";
+	nwiWrite(nwiWonKey(what), nwiWonTo(won));
+
+	nwi_extra [int] extras = nwiExtras(rows);
+	string line = (extras contains what) && extras[what].kind == NWI_BONUS
+		? nwiFill(nwiSayEwiWinnerBonus(), "bonus", nwiExtraList(extras[what]))
+		: nwiSayEwiWinner();
+	line = nwiFill(nwiFill(line, "item", nwiPrizeNameOf(what)),
+		"name", nwiShown(who));
+	// PARKED, for nwiWinners()' reason: the send below can end the script
+	// where it stands and take this response with it.
+	nwiMoveParked(out, nwiSayIn(nwiHomeChannel(), line));
+
+	nwi_sent sent = nwiSendPrize(who, what);
+	out.ok = true;
+	out.note = sent.ok
+		? "sent " + sent.what + " to " + who
+		: nwiShown(who) + " won it";
+	if (!sent.ok) out.why = sent.why;
+	return out;
+}
+
+// SEVERAL ON ONE PRIZE, which in this game is a roll rather than a loss. This
+// move says who is in it and starts the clock; nwiEwiReveal() below is the die.
+nwi_move nwiEwiRollFor(string arg) {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	out.why = nwiEwiNotReady(rows);
+	if (out.why != "") return out;
+	if (!arg.is_integer()) {
+		out.why = "which prize?";
+		return out;
+	}
+	int what = arg.to_int();
+	string [int] contenders = nwiEwiContenders(rows, what);
+	if (count(contenders) < 2) {
+		out.why = count(contenders) == 0
+			? nwiPrizeNameOf(what) + " is not in play"
+			: "only one player wants " + nwiPrizeNameOf(what)
+				+ " -- announce it instead";
+		return out;
+	}
+	// FROZEN HERE, IN THIS ORDER. The numbers are read out now and the die
+	// lands a minute later; anything that recomputed the list in between could
+	// hand the prize to a different number from the one the room heard.
+	string joined = "";
+	string [int] shown;
+	foreach i, key in contenders {
+		if (joined != "") joined = joined + ",";
+		joined = joined + key;
+		shown[count(shown)] = nwiShown(nwiEwiNameOf(rows, key));
+	}
+	int at = now_to_int() / 1000;
+	nwiWrite(nwiRollKey(what), joined + NWI_SEP + at);
+
+	string line = nwiFill(nwiFill(nwiFill(nwiSayEwiTie(),
+		"names", nwiJoinNumbered(shown)),
+		"item", nwiPrizeNameOf(what)),
+		"n", count(contenders).to_string());
+	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), line));
+	out.ok = true;
+	out.note = count(contenders) + " in the hat for " + nwiPrizeNameOf(what)
+		+ " -- rolling in " + nwiRollPauseSeconds() + "s";
+	return out;
+}
+
+// THE DIE, nwiRollPauseSeconds() after the names went out.
+//
+// ASKED FOR BY THE PAGE, NOT PRESSED. Every other step of this game is a host
+// press; this one is the only thing on a clock, and it is on one because the
+// pause is the point -- COwliCK, 2026-12-13: "the 1-min is for the roll to
+// build anticipation".
+//
+// DUE IS CHECKED HERE AS WELL AS ON THE PAGE, which is nwiCompleteStep()'s
+// rule and is here for its reason: two consoles open on one game would each
+// ask the moment it came due, and the second must find it already spent.
+//
+// AND THE DIE IS ROLLED HERE RATHER THAN WHEN THE NAMES WENT OUT. Rolling
+// early would be simpler -- the reveal would be a pure read -- but the result
+// would then sit in the record, and in the JSON the console asks for every
+// three seconds, for a whole minute before the room hears it. The host would
+// be reading the answer while the room waits for it.
+nwi_move nwiEwiReveal() {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	if (!nwiEwi(rows)) {
+		out.why = "this is a Nobody Wants It game";
+		return out;
+	}
+	if (nwiPhase() != "prizes") {
+		out.why = "the game has moved on";
+		return out;
+	}
+	nwi_roll pending = nwiEwiPending(rows);
+	if (pending.what == 0) {
+		out.why = "no roll is waiting";
+		return out;
+	}
+	int now = now_to_int() / 1000;
+	int due = pending.at + nwiRollPauseSeconds();
+	if (now < due) {
+		out.why = "not due for another " + (due - now) + "s";
+		return out;
+	}
+	string [int] players = nwiRollPlayers(pending);
+	if (count(players) == 0) {
+		// A hand-edited record, or a roll whose players were all removed. Not
+		// a crash: clear it and say so, rather than rolling 1d0.
+		nwiWrite(nwiRollKey(pending.what), "");
+		out.why = "nobody was left in that roll -- it has been cleared";
+		return out;
+	}
+
+	int roll = random(count(players)) + 1;
+	string key = players[roll - 1];
+	string who = nwiEwiNameOf(rows, key);
+
+	nwi_won won;
+	won.player = key;
+	won.round = nwiEwiFinal(rows) ? 0 : nwiEwiRound(rows);
+	won.how = "roll";
+	nwiWrite(nwiWonKey(pending.what), nwiWonTo(won));
+	// CLEARED AFTER THE WON: ROW AND NOT BEFORE. Between the two writes the
+	// record says both that a roll is pending and that the prize is won;
+	// nwiEwiPending() reads the won: row first and calls that spent, so even
+	// a run that stopped between them offers nothing twice.
+	nwiWrite(nwiRollKey(pending.what), "");
+
+	nwi_extra [int] extras = nwiExtras(rows);
+	string line = (extras contains pending.what)
+		&& extras[pending.what].kind == NWI_BONUS
+		? nwiFill(nwiSayEwiRollBonus(), "bonus", nwiExtraList(extras[pending.what]))
+		: nwiSayEwiRoll();
+	line = nwiFill(nwiFill(nwiFill(nwiFill(line,
+		"n", count(players).to_string()),
+		"roll", roll.to_string()),
+		"name", nwiShown(who)),
+		"item", nwiPrizeNameOf(pending.what));
+	nwiMoveParked(out, nwiSayIn(nwiHomeChannel(), line));
+
+	nwi_sent sent = nwiSendPrize(who, pending.what);
+	out.ok = true;
+	out.note = "1d" + count(players) + " gave " + roll + " -- " + nwiShown(who)
+		+ (sent.ok ? ", prize sent" : " won it");
+	if (!sent.ok) out.why = sent.why;
+	return out;
+}
+
+// THE FINAL ROUND, where what is left is rolled for by whoever is left.
+//
+// COwliCK, 2026-12-13: "we need a final round where we pick the prizes not
+// given out and roll a winner for each. if # of prizes is >= number of players
+// this works that everybody wins." It is also the answer to what happens to a
+// prize nobody ranked at all -- it is in here with the rest.
+nwi_move nwiEwiFinalRound() {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	out.why = nwiEwiNotReady(rows);
+	if (out.why != "") return out;
+	if (nwiEwiFinal(rows)) {
+		out.why = "the final round is already running";
+		return out;
+	}
+	if (nwiEwiRoundLive(rows)) {
+		out.why = "round " + nwiEwiRound(rows) + " still has prizes to give out";
+		return out;
+	}
+	if (nwiEwiNextRound(rows) != 0) {
+		out.why = "round " + nwiEwiNextRound(rows) + " still has lists in it";
+		return out;
+	}
+	if (count(nwiEwiPlaying(rows)) == 0) {
+		out.why = "everybody has won something already";
+		return out;
+	}
+	nwiWrite("final", "true");
+	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), nwiSayEwiFinalRound()));
+	out.ok = true;
+	out.note = count(nwiEwiPlaying(rows)) + " still empty-handed, "
+		+ count(nwiEwiLeftovers(rows)) + " prize(s) left";
 	return out;
 }

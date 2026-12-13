@@ -388,3 +388,113 @@ string nwiPickRefusal(nwi_match got, int onShelf) {
 	}
 	return nwiFill(nwiSayPickUnmatched(), "near", near);
 }
+
+// THE SAME REFUSAL FOR A RANKED LIST, which cannot borrow the one above.
+//
+// `nwiSayPickUnmatched()` says "I couldn't find THAT on the shelf", and `that`
+// is answerable when one item was sent and unanswerable when five were: a
+// player reading it has no way to know which of their five the script choked
+// on. So this names the words back. The whole list is refused and nothing is
+// recorded -- COwliCK, 2026-12-13 -- so it also has to say that, or a player
+// reads a grumble about one entry and assumes the other four went in.
+//
+// SHARES THE SPLIT AND NOT THE SENTENCES. `several`, `near` and `nothing
+// close` are the same three cases nwiPickRefusal() answers, decided the same
+// way off the same nwi_match; only the words differ, and they differ because
+// the remedy does -- there, send one name; here, send the list again.
+string nwiListRefusal(nwi_match got, int onShelf, string words) {
+	// if/else and not a ternary: ASH's conditional operator is for values, and
+	// these are maps.
+	string [int] shown;
+	if (count(got.several) > 1) shown = got.several;
+	else shown = got.near;
+	string line;
+	if (count(shown) == 0) {
+		line = nwiFill(nwiSayEwiListRefusedNone(), "command", nwiShelfCommand());
+		line = nwiFill(line, "n", onShelf.to_string());
+	} else {
+		line = count(shown) == 1
+			? nwiSayEwiListRefusedOne()
+			: nwiSayEwiListRefused();
+		line = nwiFill(line, "items", nwiOrList(shown));
+	}
+	return nwiFill(line, "words", words);
+}
+
+// --- A ranked list, read ------------------------------------------------------
+//
+// Everybody Wins It's pick: "spice melange, pottery hat, foul line" in one
+// private message, best first. COwliCK, 2026-12-13, on how it arrives:
+// "comma separated in chat".
+//
+// WHY A COMMA AND NOTHING ELSE. A KoL chat message is one line -- there is no
+// newline to split on -- and an item name can hold almost anything except a
+// comma: KoLmafia's items.txt is tab-separated and `nwi results` is read by
+// eye, but the real guarantee is KoL's own, since a comma inside a name would
+// break the game's own inventory pages. Semicolons and " and " were considered
+// and left out: a player who writes "A and B" gets one failed entry and a
+// sentence telling them what to fix, which is better than a separator nobody
+// announced quietly doing something else.
+
+record nwi_listread {
+	boolean ok;
+	int [int] ids;      // resolved, deduplicated, best first
+	string named;       // their names in that order, for reading back
+	string failed;      // the entry that could not be read, as they typed it
+	nwi_match near;     // what the matcher made of that entry
+};
+
+// NOT MY_NAME'S JOB TO TIDY: trimmed here because a comma list is typed by a
+// person and "a, b ,c" is what people type.
+string nwiTrim(string text) {
+	string out = text;
+	while (out.starts_with(" ")) out = out.substring(1);
+	while (out.ends_with(" ")) out = out.substring(0, out.length() - 1);
+	return out;
+}
+
+nwi_listread nwiReadList(string said, nwi_prize [item] shelf) {
+	nwi_listread out;
+	boolean [int] seen;
+	int n = 0;
+	foreach i, piece in said.split_string(",") {
+		string want = nwiTrim(piece);
+		// A TRAILING COMMA IS NOT AN ENTRY. "a, b," and "a,,b" are both things
+		// people send, and refusing a list over an empty piece would be
+		// refusing it over punctuation.
+		if (want == "") continue;
+		nwi_match got = nwiMatch(want, shelf);
+		if (got.what == $item[none]) {
+			// THE WHOLE LIST GOES, which is COwliCK's decision of 2026-12-13
+			// over keeping the entries that did read. The reason it is the
+			// safer of the two: a player who sent five and had four taken has
+			// no way to see which four without reading carefully, and the
+			// ranking they get is not the ranking they sent.
+			// NOTHING COMES BACK RESOLVED, and the entries that read before
+			// this one are thrown away here rather than left in the record
+			// for the caller to ignore. `ok` already says not to use them,
+			// but a half-filled list in a field named `ids` is the exact
+			// confusion the all-or-nothing rule exists to prevent, and the
+			// next reader of this record will not be the one who wrote it.
+			nwi_listread no;
+			no.failed = want;
+			no.near = got;
+			return no;
+		}
+		int id = got.what.to_int();
+		// DUPLICATES GO QUIETLY. COwliCK, 2026-12-13: "echo back the cleaned
+		// up picks to the user but drop silently". A name twice in a list is
+		// a rank that cannot be reached -- the first one wins the prize or
+		// nobody does -- so there is nothing for a player to decide and
+		// nothing worth an extra sentence.
+		if (seen contains id) continue;
+		seen[id] = true;
+		out.ids[n] = id;
+		out.named = out.named == ""
+			? nwiItemName(got.what)
+			: out.named + ", " + nwiItemName(got.what);
+		n = n + 1;
+	}
+	out.ok = n > 0;
+	return out;
+}

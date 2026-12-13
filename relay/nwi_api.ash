@@ -49,6 +49,9 @@ void nwiStateJson(buffer out) {
 	nwi_tally got = nwiTally(rows);
 	nwi_prize [item] shelf = nwiShelf(rows);
 	nwi_pick [string] picks = nwiPicks(rows);
+	// The other game's picks, read from the same moment as everything else for
+	// the reason above: one answer should describe one moment.
+	nwi_list [string] lists = nwiLists(rows);
 	// Which rows the host has already read out themselves, from the same read
 	// as everything else for the reason above: the tick and the row it is on
 	// have to come from one moment.
@@ -86,6 +89,13 @@ void nwiStateJson(buffer out) {
 	out.append(",\"signupMinutes\":" + nwiSignupMinutes());
 	out.append(",\"typoMax\":" + nwiTypoMax());
 	out.append(",\"nearCount\":" + nwiNearCount());
+	// THE SETTING, NOT THE GAME. `mode` further down is the mode the running
+	// game OPENED as, read off its record; this is what the next one would
+	// open as, which is the only thing the settings radio can honestly show.
+	// A host who switches it mid-game must see the running game unchanged and
+	// the radio moved -- see nwiMode() in nwi_prefs.ash.
+	out.append(",\"modePref\":" + nwiQuote(nwiMode()));
+	out.append(",\"rollPause\":" + nwiRollPauseSeconds());
 	out.append(",\"nudgeAfter\":" + nwiNudgeAfterMinutes());
 	out.append(",\"players\":" + nwiPlayerCount(rows));
 	out.append(",\"openSpots\":" + nwiOpenSpots(rows));
@@ -151,6 +161,91 @@ void nwiStateJson(buffer out) {
 	}
 	out.append("]");
 
+	// EVERYBODY WINS IT, which is the whole of what its stage draws from.
+	//
+	// ONE BLOCK RATHER THAN FIELDS SCATTERED THROUGH THE STATE, and absent
+	// from a Nobody Wants It answer altogether: the console asks for this
+	// every three seconds, and walking a ranked round's choices for a game
+	// that has none would be work for nothing on every poll of every game
+	// this script has ever run.
+	out.append(",\"mode\":" + nwiQuote(nwiEwi(rows) ? "ewi" : "nwi"));
+	if (nwiEwi(rows)) {
+		nwi_roll pending = nwiEwiPending(rows);
+		boolean [string] playing = nwiEwiPlaying(rows);
+		out.append(",\"ewi\":{");
+		out.append("\"round\":" + nwiEwiRound(rows));
+		out.append(",\"nextRound\":" + nwiEwiNextRound(rows));
+		out.append(",\"final\":" + (nwiEwiFinal(rows) ? "true" : "false"));
+		out.append(",\"playing\":" + count(playing));
+		out.append(",\"leftovers\":" + count(nwiEwiLeftovers(rows)));
+		out.append(",\"enough\":" + (nwiEwiEnoughPrizes(rows) ? "true" : "false"));
+		// THE ROLL ON THE TABLE. `due` is a moment and not a countdown, which
+		// is the shape `closeAt` and `completeDue` already have and for their
+		// reason: seconds computed here are wrong by the time the page draws
+		// them, and a backgrounded tab polls about once a minute.
+		out.append(",\"rollItem\":" + (pending.what == 0
+			? "\"\"" : nwiQuote(nwiPrizeNameOf(pending.what))));
+		out.append(",\"rollDue\":" + (pending.what == 0
+			? 0 : pending.at + nwiRollPauseSeconds()));
+		out.append(",\"rollNames\":[");
+		boolean firstRoll = true;
+		foreach i, key in nwiRollPlayers(pending) {
+			nwiComma(out, firstRoll);
+			firstRoll = false;
+			out.append(nwiQuote(nwiShown(nwiEwiNameOf(rows, key))));
+		}
+		out.append("]");
+		// WHAT IS IN PLAY RIGHT NOW, each prize with who is on it -- which is
+		// the row the host presses. A ranked round offers that round's
+		// choices; the final round offers everything left, because by then
+		// every list is used up and the contenders are everybody.
+		out.append(",\"inPlay\":[");
+		boolean firstPlay = true;
+		int [int] offering;
+		// if/else and not a ternary: ASH's conditional operator is for
+		// values, and these are maps.
+		if (nwiEwiFinal(rows)) offering = nwiEwiLeftovers(rows);
+		else offering = nwiEwiRoundItems(rows, nwiEwiRound(rows));
+		foreach i, id in offering {
+			string [int] contenders = nwiEwiContenders(rows, id);
+			if (count(contenders) == 0) continue;
+			nwiComma(out, firstPlay);
+			firstPlay = false;
+			out.append("{\"id\":" + id);
+			out.append(",\"item\":" + nwiQuote(nwiPrizeNameOf(id)));
+			out.append(",\"who\":[");
+			boolean firstWho = true;
+			foreach j, key in contenders {
+				nwiComma(out, firstWho);
+				firstWho = false;
+				out.append(nwiQuote(nwiShown(nwiEwiNameOf(rows, key))));
+			}
+			out.append("]}");
+		}
+		out.append("]");
+		// AND WHO HAS WON WHAT SO FAR, which is the tally this game has
+		// instead of nwiTally() -- read back off the record, since a die roll
+		// cannot be recomputed. `sent` so the row can keep its own Send
+		// button when a kmail was refused.
+		out.append(",\"won\":[");
+		boolean firstWon = true;
+		foreach id, won in nwiEwiWon(rows) {
+			nwiComma(out, firstWon);
+			firstWon = false;
+			string name = nwiEwiNameOf(rows, won.player);
+			out.append("{\"id\":" + id);
+			out.append(",\"item\":" + nwiQuote(nwiPrizeNameOf(id)));
+			out.append(",\"name\":" + nwiQuote(name));
+			out.append(",\"shown\":" + nwiQuote(nwiShown(name)));
+			out.append(",\"round\":" + won.round);
+			out.append(",\"how\":" + nwiQuote(won.how));
+			out.append(",\"sent\":" + (nwiPrizeSent(name) ? "true" : "false"));
+			out.append("}");
+		}
+		out.append("]");
+		out.append("}");
+	}
+
 	out.append(",\"roster\":[");
 	boolean first = true;
 	foreach key, who in nwiPlayers(rows) {
@@ -164,7 +259,27 @@ void nwiStateJson(buffer out) {
 		// set, and clearing it would then look like an edit.
 		out.append(",\"nick\":" + nwiQuote(nwiNickname(who.name)));
 		out.append(",\"said\":" + nwiQuote(who.said));
-		if (picks contains key) {
+		// THE SAME COLUMN CARRIES EITHER GAME'S CHOICE. In Nobody Wants It it
+		// is one prize; in Everybody Wins It it is their ranking, in order,
+		// comma-joined -- which is what the host is watching for in both, and
+		// which is why the page needed no second column for it. `held` means
+		// the same thing in both: these are their own words, unread.
+		if (nwiEwi(rows)) {
+			if (lists contains key) {
+				nwi_list list = lists[key];
+				int [int] ids = nwiListItems(list);
+				string named = "";
+				foreach i, id in ids {
+					if (named != "") named = named + ", ";
+					named = named + nwiItemName(id.to_item());
+				}
+				out.append(",\"held\":" + (count(ids) == 0 ? "true" : "false"));
+				out.append(",\"pick\":" + nwiQuote(count(ids) == 0
+					? list.said : named));
+			} else {
+				out.append(",\"held\":false,\"pick\":\"\"");
+			}
+		} else if (picks contains key) {
 			nwi_pick pick = picks[key];
 			out.append(",\"held\":" + (pick.item < 1 ? "true" : "false"));
 			out.append(",\"pick\":" + nwiQuote(pick.item < 1
@@ -493,6 +608,16 @@ void main() {
 	// `completestop` takes it back. The step is refused unless it really is due
 	// -- see nwiCompleteStep() -- so two consoles open on one game cannot say
 	// two lines at once.
+	// EVERYBODY WINS IT. One press a round and one a prize -- see the header
+	// of the section these live in, in nwi_run.ash -- plus `ewireveal`, which
+	// is the page asking for the die now the pause is up. The reveal is
+	// refused unless it really is due, exactly as `completestep` is, so two
+	// consoles open on one game cannot roll the same prize twice.
+	case "ewiround": move = nwiEwiBeginRound(); moved = true; break;
+	case "ewiaward": move = nwiEwiAward(form_field("arg")); moved = true; break;
+	case "ewiroll": move = nwiEwiRollFor(form_field("arg")); moved = true; break;
+	case "ewireveal": move = nwiEwiReveal(); moved = true; break;
+	case "ewifinal": move = nwiEwiFinalRound(); moved = true; break;
 	case "complete": move = nwiComplete(); moved = true; break;
 	case "completestep": move = nwiCompleteStep(); moved = true; break;
 	case "completestop": move = nwiCompleteStop(); moved = true; break;
@@ -527,7 +652,8 @@ void main() {
 		// mistake is visible.
 		string name = form_field("arg");
 		string value = form_field("value");
-		if (name == "nwiDryRun" || name == "nwiShelfName" || name == "nwiPlayerCap"
+		if (name == "nwiMode" || name == "nwiRollPauseSeconds"
+			|| name == "nwiDryRun" || name == "nwiShelfName" || name == "nwiPlayerCap"
 			|| name == "nwiSayInTalkie" || name == "nwiSayInGames"
 			|| name == "nwiSayInClan" || name == "nwiTalkieFrequency"
 			|| name == "nwiPlayIn" || name == "nwiAutoClose"

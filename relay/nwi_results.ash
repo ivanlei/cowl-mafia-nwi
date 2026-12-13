@@ -20,6 +20,7 @@
 // player's old games read under the new name, and that is the same choice.
 
 import <nwi_shelf.ash>
+import <nwi_ewi.ash>
 
 // --- Saying when -------------------------------------------------------------
 
@@ -71,6 +72,45 @@ string [int] nwiResultLines(string id) {
 
 	int playing = 0;
 	foreach key, who in all if (who.state == "in") playing = playing + 1;
+
+	// THE OTHER GAME, SAID AND NOT FOLDED. COwliCK, 2026-12-13, on what
+	// looking back at an Everybody Wins It game should show: "just mark the
+	// mode and show winners."
+	//
+	// ITS OWN BRANCH AND AN EARLY RETURN, because every line below this is
+	// built out of nwiTally() -- winners, contested, "no pick" -- and a game
+	// that wrote `list:` rows instead of `pick:` ones would come out of it as
+	// a game where nothing happened: nought won, nought contested, everybody
+	// down as having never picked.
+	if (nwiEwi(rows)) {
+		nwi_won [int] won = nwiEwiWon(rows);
+		nwi_prize [item] ewiShelf = nwiShelf(rows);
+		string ewiHead = nwiWhen(id) + "  --  Everybody Wins It, "
+			+ nwiCount(playing, "player", "players") + ", "
+			+ count(won) + " won";
+		if (count(ewiShelf) > 0) {
+			ewiHead = ewiHead + ", " + (count(ewiShelf) - count(won))
+				+ " not given out";
+		}
+		out[count(out)] = ewiHead;
+		foreach what, win in won {
+			out[count(out)] = "    "
+				+ nwiPad(win.how == "roll" ? "a roll" : "won", 9)
+				+ nwiPad(nwiShown(nwiEwiNameOf(rows, win.player)), 16)
+				+ nwiItemName(what.to_item());
+		}
+		// WHOEVER WON NOTHING, which in this game is the thing worth seeing:
+		// it is named for everybody winning, so a game that left somebody out
+		// is a game that did not come true to its name and the host should be
+		// able to find it again.
+		string empty = "";
+		foreach key in nwiEwiPlaying(rows) {
+			if (empty != "") empty = empty + ", ";
+			empty = empty + nwiShown(nwiEwiNameOf(rows, key));
+		}
+		if (empty != "") out[count(out)] = "    " + nwiPad("nothing", 9) + empty;
+		return out;
+	}
 
 	// WHAT NOBODY PICKED AT ALL, which is a different thing from what two
 	// people picked and the game is named after. The shelf is in the record

@@ -216,10 +216,12 @@ check('a run that has said nothing yet goes now', nwi.nextIn(0, 1000),
 // --- One flash, one button ----------------------------------------------------
 //
 // The word that says "Copied" is kept by key (copiedState in nwi_common.js),
-// and there are four copy buttons now -- the names and the prize in each of
-// the two result boxes, two of them on the same row. Two buttons sharing a key
-// would both light up and the host would not know which one took, which is the
-// exact failure the "Not copied" state exists to prevent.
+// and there are eight copy buttons now -- the names and the prize in each of
+// the two result boxes, and again in each of Everybody Wins It's two, with two
+// of them on every such row. Two buttons sharing a key would both light up and
+// the host would not know which one took, which is the exact failure the "Not
+// copied" state exists to prevent -- and a game whose rounds and winners are
+// drawn at the same time as a tally's would hit it on the same page.
 //
 // READ OUT OF THE SOURCE, because the keys are built at four call sites and
 // there is nothing to export. It is the prefixes that have to differ; the row's
@@ -229,7 +231,7 @@ const source = require('fs').readFileSync(
 const prefixes = (source.match(/copyCell\('([a-z]+):'/g) || [])
 	.map((m) => m.replace(/^copyCell\('|:'$/g, ''));
 
-check('four cells copy', prefixes.length, 4);
+check('eight cells copy', prefixes.length, 8);
 check('and no two of them share a key',
 	new Set(prefixes).size, prefixes.length);
 
@@ -591,3 +593,90 @@ check('nothing but digits and separators comes out',
 
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }
+
+// --- Everybody Wins It's own stages ------------------------------------------
+//
+// THE OVERLAY, NOT A SECOND TABLE. stageOf() takes the mode now, and what it
+// must do is leave Nobody Wants It alone: the two games share their signups,
+// their ladder and their shelf, and only the three stages after the picks
+// differ. A regression here is silent -- the console simply draws the other
+// game's buttons -- so the shared stages are pinned as hard as the changed
+// ones.
+
+ORDER.forEach((stage) => {
+	if (['picks', 'tally', 'prizes'].indexOf(stage) !== -1) return;
+	check(`${stage} is the same game either way`,
+		nwi.stageOf(stage, 'ewi'), nwi.STAGES[stage]);
+});
+
+check('with no mode at all it is Nobody Wants It',
+	nwi.stageOf('prizes'), nwi.STAGES.prizes);
+check('and an unknown mode is too',
+	nwi.stageOf('prizes', 'nonsense'), nwi.STAGES.prizes);
+
+// WHAT THE PICKS STAGE IS CALLED, because a host reading "Picks are open" in a
+// game whose players send five names each is reading about the other game.
+check('the picks are lists', nwi.stageOf('picks', 'ewi').title, 'Lists are open');
+check('and closing them is still the way out',
+	nwi.stageOf('picks', 'ewi').out.to, 'tally');
+
+// `winners` AND `complete` ARE GONE, which is the load-bearing half of the
+// overlay: nwiWinners() and nwiComplete() both refuse an Everybody Wins It
+// game (they are built out of nwiTally(), which this game never writes), so a
+// button offering either is a button that does nothing and says nothing.
+['tally', 'prizes'].forEach((stage) => {
+	const moves = nwi.stageOf(stage, 'ewi').moves.map((m) => m.to);
+	check(`${stage} offers no tally moves`,
+		moves.filter((m) => m === 'winners' || m === 'complete'), []);
+});
+check('and the rounds end in Finish like any other game',
+	nwi.stageOf('prizes', 'ewi').out.to, 'finish');
+
+// EVERY ROUND MOVE THE PAGE CAN SEND IS ONE THE SERVER ANSWERS, read out of
+// nwi_api.ash's own switch. Same reason the channel rows above are pinned
+// against its `set` whitelist: a move name the dispatch does not hold is
+// refused server-side, so the button is inert and says nothing about why.
+const api = require('fs').readFileSync(
+	require('path').join(__dirname, '..', 'relay', 'nwi_api.ash'), 'utf8');
+const dispatched = (api.match(/case "([a-z]+)":/g) || [])
+	.map((m) => m.replace(/^case "|":$/g, ''));
+
+check('five round moves', nwi.EWI_MOVES.length, 5);
+check('and the server answers every one',
+	nwi.EWI_MOVES.filter((m) => dispatched.indexOf(m) === -1), []);
+
+// AND NOTHING THE STAGE TABLE OFFERS IS UNANSWERED EITHER, in either game --
+// the same check, one level up, now that there are two tables to get wrong.
+['nwi', 'ewi'].forEach((mode) => {
+	ORDER.forEach((stage) => {
+		const st = nwi.stageOf(stage, mode);
+		const names = st.moves.map((m) => m.to).concat(st.out ? [st.out.to] : []);
+		check(`${mode}/${stage}'s buttons all reach the server`,
+			names.filter((m) => dispatched.indexOf(m) === -1), []);
+	});
+});
+
+// --- Which games the folded views may read -----------------------------------
+//
+// By Item and By Player fold every game's prize rows into one index, and an
+// Everybody Wins It game's rows name the winner alone -- a roll's losers are
+// not in the record once the die has landed. Folding the two together would
+// give both views a "wanted by" column that means one thing on some rows and
+// another on others, so those games are left out and the count says so.
+
+const mixed = [
+	{ id: '1', mode: 'nwi', prizes: [] },
+	{ id: '2', mode: 'ewi', prizes: [] },
+	{ id: '3', prizes: [] },
+	{ id: '4', mode: 'ewi', prizes: [] }
+];
+
+check('the folded views read the other game only',
+	hist.foldable(mixed).map((g) => g.id), ['1', '3']);
+check('and say how many they left out', hist.skipped(mixed), 2);
+
+// A GAME WITH NO MODE AT ALL IS FOLDED IN, which is the load-bearing half:
+// every game played before 2026-12-13 has no mode row, and dropping those
+// would empty both views of their whole history.
+check('a game from before the modes is read',
+	hist.foldable([{ id: '9', prizes: [] }]).length, 1);

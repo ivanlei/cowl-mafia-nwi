@@ -121,6 +121,24 @@ string [string] nwiRead() {
 	return nwiReadGame(nwiGameId());
 }
 
+// --- Which of the two games this is -----------------------------------------
+//
+// OFF THE RECORD AND NOT OFF THE PREFERENCE. nwiStart() wrote `mode` when the
+// game opened; nwiMode() is never asked again while one is running. See
+// nwiMode() in nwi_prefs.ash.
+//
+// A RECORD WITH NO `mode` ROW IS NOBODY WANTS IT, which is what every game
+// recorded before this feature existed is -- so the fifty-odd files already on
+// disk read correctly, and so does a game opened by a console that was sitting
+// open across the update.
+boolean nwiEwi(string [string] rows) {
+	return (rows contains "mode") && rows["mode"] == "ewi";
+}
+
+boolean nwiEwi() {
+	return nwiEwi(nwiRead());
+}
+
 // --- Channel lines nothing could say at the time -------------------------------
 //
 // A CHANNEL LINE CAN ONLY BE POSTED BY THE BROWSER. KoLmafia refuses
@@ -287,6 +305,18 @@ string nwiPickKey(string player) {
 	return "pick:" + player.to_lower_case();
 }
 
+// UP HERE WITH THE OTHER TWO KEYS and not down with the rest of the ranked
+// list, which is where it was first written. ASH resolves a call against what
+// it has already read, and nwiKick() and nwiRemove() -- a hundred lines below
+// this and four hundred above the list section -- both clear a player's list
+// along with their pick. The whole file would not compile, which the
+// repository's own gate cannot see (it checks that a name exists SOMEWHERE)
+// and a relay script that will not compile is served as a one-byte 404 with no
+// error anywhere. Measured 2026-12-13, by running the tests headless.
+string nwiListKey(string player) {
+	return "list:" + player.to_lower_case();
+}
+
 nwi_player nwiPlayerFrom(string value) {
 	nwi_player out;
 	string [int] bits = value.split_string("\\" + NWI_SEP);
@@ -382,7 +412,12 @@ void nwiKick(string player) {
 	// Their pick goes with them. A kicked player's choice must not keep an
 	// item out of somebody else's hands -- the whole reason for the kick is
 	// that they never sent one, but a late arrival could have.
+	//
+	// BOTH ROWS, because only one of them is ever written and this does not
+	// know which game it is in. Clearing the one that was never there writes
+	// an empty row nothing reads, which is cheaper than asking.
 	nwiWrite(nwiPickKey(player), "");
+	nwiWrite(nwiListKey(player), "");
 }
 
 // Putting somebody back, which is the other half of a tick rather than a
@@ -422,8 +457,10 @@ void nwiRemove(string player) {
 	who.state = "removed";
 	nwiWrite(nwiKey(player), nwiPlayerTo(who));
 	// Same reason a kick withdraws one: a name that is not in the game must
-	// not be holding an item out of somebody else's hands.
+	// not be holding an item out of somebody else's hands. Both rows, for the
+	// reason nwiKick() gives.
 	nwiWrite(nwiPickKey(player), "");
+	nwiWrite(nwiListKey(player), "");
 }
 
 // THE ROWS-TAKING HALF, which every one of these now has, for the reason
@@ -550,6 +587,124 @@ void nwiSetPick(string player, item what, string said, string state) {
 boolean nwiHasPick(string player) {
 	nwi_pick [string] picks = nwiPicks();
 	string key = player.to_lower_case();
+	return (picks contains key) && picks[key].item > 0;
+}
+
+// --- A ranked list, which is Everybody Wins It's pick ------------------------
+//
+// `list:<slug>` AND NOT `pick:<slug>`, which is the one decision in this
+// feature that everything else rests on. nwiPicks(), nwiTally(), nwi results
+// and all three views of the history page fold `pick:` rows, and every one of
+// them reads them under Nobody Wants It's rule -- one pick each, two pickers
+// and nobody gets it. An Everybody Wins It record read that way would hand out
+// prizes by the wrong rule, so it is a row those readers cannot see at all.
+//
+// `ids` is the item ids, comma-joined, IN RANK ORDER, which is the whole of
+// what makes this a ranked list rather than a set. Comma-joined into one field
+// rather than a map in the record, because every other record in this file is
+// flat and a splitter beside it costs less than being the exception.
+//
+// `said` and `state` are the pick record's, field for field and for its
+// reasons: the host reads what somebody wrote better than the matcher does,
+// and a list sent before the shelf is stocked is owed an answer once it is
+// (see nwiRematch).
+record nwi_list {
+	string ids;        // item ids, comma-joined, best first
+	string said;       // what they actually wrote
+	int at;
+	string state;      // held = owed an answer | "" = owed nothing
+};
+
+nwi_list nwiListFrom(string value) {
+	nwi_list out;
+	string [int] bits = value.split_string("\\" + NWI_SEP);
+	if (count(bits) > 0) out.ids = bits[0];
+	if (count(bits) > 1) out.said = bits[1];
+	if (count(bits) > 2 && bits[2].is_integer()) out.at = bits[2].to_int();
+	if (count(bits) > 3) out.state = bits[3];
+	return out;
+}
+
+string nwiListTo(nwi_list list) {
+	return list.ids + NWI_SEP + list.said + NWI_SEP + list.at
+		+ NWI_SEP + list.state;
+}
+
+// The ids, in order, as numbers. Anything that is not a number is dropped
+// rather than answered with a zero: `0` is this file's own word for "held, no
+// item" (see nwiSetPick) and a stray one in a ranked list would be a rank
+// nobody can win.
+int [int] nwiListItems(nwi_list list) {
+	int [int] out;
+	if (list.ids == "") return out;
+	int n = 0;
+	foreach i, bit in list.ids.split_string(",") {
+		if (!bit.is_integer()) continue;
+		int id = bit.to_int();
+		if (id <= 0) continue;
+		out[n] = id;
+		n = n + 1;
+	}
+	return out;
+}
+
+nwi_list [string] nwiLists(string [string] rows) {
+	nwi_list [string] out;
+	foreach key, value in rows {
+		if (!key.starts_with("list:")) continue;
+		// An empty value is a list withdrawn -- see nwiKick.
+		if (value == "") continue;
+		out[key.substring(5)] = nwiListFrom(value);
+	}
+	return out;
+}
+
+nwi_list [string] nwiLists() {
+	return nwiLists(nwiRead());
+}
+
+void nwiSetList(string player, int [int] ids, string said, string state) {
+	nwi_list list;
+	string joined = "";
+	foreach i, id in ids {
+		if (joined != "") joined = joined + ",";
+		joined = joined + id;
+	}
+	list.ids = joined;
+	list.said = said.replace_string(NWI_SEP, " ");
+	list.at = now_to_int() / 1000;
+	list.state = state;
+	nwiWrite(nwiListKey(player), nwiListTo(list));
+}
+
+// Whether they already have a list the shelf could read.
+//
+// nwiHasPick()'s rule, for nwiHasPick()'s reason: a message the matcher cannot
+// read must not overwrite one it could. It matters more here, not less -- a
+// list is five choices rather than one, and losing all five to a typo in a
+// sixth is a worse evening than losing a pick.
+boolean nwiHasList(string player) {
+	nwi_list [string] lists = nwiLists();
+	string key = player.to_lower_case();
+	return (lists contains key) && count(nwiListItems(lists[key])) > 0;
+}
+
+// --- Has this player chosen? ------------------------------------------------
+//
+// THE ONE QUESTION BOTH GAMES ASK, in the one place both games can be asked
+// it. The nudge, the inactivity kick and the console's "still to choose" box
+// all want it, and all three of them asked `picks contains key && item > 0`
+// directly -- which in an Everybody Wins It game is a question about a row
+// that game never writes, so every player would have looked like a straggler
+// for ever.
+//
+// Takes the picks and lists already read rather than reading them per player:
+// every caller is inside a loop over the roster.
+boolean nwiChoseFrom(nwi_pick [string] picks, nwi_list [string] lists,
+	boolean ewi, string key) {
+	if (ewi) {
+		return (lists contains key) && count(nwiListItems(lists[key])) > 0;
+	}
 	return (picks contains key) && picks[key].item > 0;
 }
 
@@ -807,10 +962,12 @@ int nwiPicksAt() {
 string [int] nwiMissing(string [string] rows) {
 	string [int] out;
 	nwi_pick [string] picks = nwiPicks(rows);
+	nwi_list [string] lists = nwiLists(rows);
+	boolean ewi = nwiEwi(rows);
 	int n = 0;
 	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
-		if ((picks contains key) && picks[key].item > 0) continue;
+		if (nwiChoseFrom(picks, lists, ewi, key)) continue;
 		out[n] = who.name;
 		n = n + 1;
 	}
@@ -836,10 +993,12 @@ string [int] nwiIdle(string [string] rows) {
 	int at = now_to_int() / 1000;
 	string [int] out;
 	nwi_pick [string] picks = nwiPicks(rows);
+	nwi_list [string] lists = nwiLists(rows);
+	boolean ewi = nwiEwi(rows);
 	int n = 0;
 	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
-		if ((picks contains key) && picks[key].item > 0) continue;
+		if (nwiChoseFrom(picks, lists, ewi, key)) continue;
 		int since = who.joined > opened ? who.joined : opened;
 		if (wait > 0 && at - since < wait) continue;
 		out[n] = who.name;
@@ -900,6 +1059,11 @@ string nwiStart() {
 	nwiWrite("phase", "signups");
 	nwiWrite("opened", id);
 	nwiWrite("cap", nwiPlayerCap().to_string());
+	// WHICH GAME THIS IS, written down once and never read from the
+	// preference again. See nwiMode() in nwi_prefs.ash for why: a game is the
+	// game it opened as, and a setting changed halfway through one would leave
+	// a record half resolved by each rule.
+	nwiWrite("mode", nwiMode());
 	return id;
 }
 

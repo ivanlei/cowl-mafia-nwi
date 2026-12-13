@@ -140,8 +140,61 @@
 		}
 	};
 
-	function stageOf(phase) {
-		return STAGES[phase] || STAGES.idle;
+	// --- The other game's stages --------------------------------------------
+	//
+	// AN OVERLAY AND NOT A SECOND TABLE. Everybody Wins It is the same game up
+	// to the moment the picks close -- the same signups, the same ladder, the
+	// same shelf -- so only the stages that differ are named here, and they
+	// differ in three ways: the picks are lists, `tally` is a stage this game
+	// passes straight through (see nwiTallyUp()), and `prizes` is where every
+	// round happens.
+	//
+	// WHAT IS NOT HERE IS THE POINT AS MUCH AS WHAT IS. `winners` and
+	// `complete` are gone from `prizes`, because the server refuses both in
+	// this game -- a button offering a move the server refuses is a button
+	// that does nothing and says nothing. The round's own buttons are not here
+	// either: which prize is in play is a fact about the record, not about the
+	// stage, so they are drawn from the state in drawEwiMoves().
+	var EWI_STAGES = {
+		picks: {
+			title: 'Lists are open',
+			moves: [
+				{ to: 'shelf', label: 'Refresh the shelf' },
+				{ to: 'nudge', label: 'Name whoever has not sent a list' },
+				{ to: 'kick', label: 'Kick them and open their spots', warn: true }
+			],
+			out: { to: 'tally', label: 'Close the lists' }
+		},
+		tally: {
+			title: 'The rounds',
+			moves: [],
+			out: { to: 'finish', label: 'Finish the game' }
+		},
+		prizes: {
+			title: 'The rounds',
+			moves: [],
+			out: { to: 'finish', label: 'Finish the game' }
+		}
+	};
+
+	// EVERY MOVE NAME THIS GAME'S BUTTONS CAN SEND, pinned in
+	// tests/nwi_relay.test.js against nwi_api.ash's own switch for the reason
+	// REMOVABLE and ANNOUNCEABLE are pinned: a typo here is a button that
+	// answers "unknown move" and nothing else.
+	var EWI_MOVES = ['ewiround', 'ewiaward', 'ewiroll', 'ewireveal', 'ewifinal'];
+
+	function stageOf(phase, mode) {
+		var base = STAGES[phase] || STAGES.idle;
+		if (mode !== 'ewi') return base;
+		var over = EWI_STAGES[phase];
+		if (!over) return base;
+		return {
+			title: over.title || base.title,
+			moves: over.moves || base.moves,
+			// hasOwnProperty, so an overlay may say `out: null` and mean it.
+			out: Object.prototype.hasOwnProperty.call(over, 'out')
+				? over.out : base.out
+		};
 	}
 
 	// --- Where a name can be taken off --------------------------------------
@@ -225,6 +278,9 @@
 		shelf: 'The Prize Shelf',
 		contested: 'Nobody Gets These',
 		winners: 'Winners',
+		// TITLE CASE LIKE ITS NEIGHBOURS, and named for what the host is
+		// looking at rather than for the stage: `prizes` holds all of this.
+		round: 'This Round',
 		settings: 'Settings'
 	};
 
@@ -414,6 +470,7 @@
 		// function, and a test that passed against the copy it happened to
 		// import.
 		module.exports = { STAGES: STAGES, stageOf: stageOf, TITLES: TITLES,
+			EWI_STAGES: EWI_STAGES, EWI_MOVES: EWI_MOVES,
 			REMOVABLE: REMOVABLE, canRemove: canRemove,
 			ANNOUNCEABLE: ANNOUNCEABLE, canAnnounce: canAnnounce,
 			COMPLETE_CONFIRM: COMPLETE_CONFIRM,
@@ -563,8 +620,53 @@
 		}, 'nwi-careful'));
 	}
 
+	// EVERYBODY WINS IT'S ROUND BUTTONS, which are not in the stage table
+	// because which one is offered is a fact about the record: whether a round
+	// is still being given out, whether the lists are used up, whether a roll
+	// is waiting on its minute.
+	//
+	// ONE BUTTON AT A TIME, ON PURPOSE. The host drives this game, and the
+	// thing they are driving is a room's attention -- a row of four buttons
+	// where one of them is the next step is how the wrong one gets pressed in
+	// front of fifty people.
+	function drawEwiMoves(into, s) {
+		var e = s.ewi;
+		if (!e) return;
+		if (e.rollDue) {
+			// NOTHING ELSE WHILE A DIE IS IN THE AIR. The server refuses every
+			// other round move until the reveal, and the page says why rather
+			// than offering a button that would answer with it.
+			into.appendChild(el('span', 'nwi-label',
+				'rolling for ' + e.rollItem + nextIn(e.rollDue, s.now)));
+			return;
+		}
+		if (e.final) return;              // the final round has only its prizes
+		if (e.nextRound) {
+			into.appendChild(button('Begin round ' + e.nextRound, function () {
+				move('ewiround');
+			}, 'nwi-next'));
+			return;
+		}
+		// THE LISTS ARE USED UP. Offered even when nothing is left to give
+		// out, because the move's own refusal is the honest answer to a game
+		// where everybody already won -- and because a host pressing it is
+		// how they find that out.
+		if (e.playing) {
+			into.appendChild(button('Open the final round', function () {
+				move('ewifinal');
+			}, 'nwi-next'));
+		}
+	}
+
 	function drawMoves(into, s) {
-		var stage = stageOf(s.phase);
+		var stage = stageOf(s.phase, s.mode);
+		// `prizes` ONLY, and not `tally`. Closing the lists advances straight
+		// through it (see nwiTallyUp), so this game never rests there -- and
+		// every round move is refused from anywhere else, so a round button
+		// drawn in `tally` would be a button that does nothing and says
+		// nothing. A record somehow stuck in that stage gets its title and
+		// Finish, which is the honest answer.
+		if (s.mode === 'ewi' && s.phase === 'prizes') drawEwiMoves(into, s);
 
 		if (s.completing) {
 			drawRunning(into, s);
@@ -1235,6 +1337,124 @@
 		body.appendChild(table);
 	}
 
+	// --- Everybody Wins It: the round on the table ---------------------------
+	//
+	// WHAT IS IN PLAY, A ROW A PRIZE, each with the one button that fits it:
+	// one name on a prize is an announcement, several are a roll. The server
+	// decides that from the record and refuses the other (see
+	// nwiEwiContenders()); the page draws the same decision so the host is
+	// never offered the wrong one.
+	function drawEwiRound(into, s) {
+		if (s.mode !== 'ewi' || !s.ewi) return;
+		if (s.phase !== 'prizes' && s.phase !== 'tally') return;
+		var e = s.ewi;
+		var body = box(into, TITLES.round);
+
+		// HOW THE GAME STANDS, in one line, because this is the box the host
+		// reads between presses.
+		note(body, (e.final ? 'The final round' : (e.round
+			? 'Round ' + e.round : 'No round open yet'))
+			+ ' — ' + countWord(e.playing, 'player') + ' still empty-handed, '
+			+ countWord(e.leftovers, 'prize') + ' not given out.');
+
+		// SAID AND NOT REFUSED. "Everybody wins" cannot hold with fewer
+		// prizes than players, and whether to trim the roster or stock the
+		// case is the host's to decide -- a script that refused here would be
+		// deciding it for them, in the middle of a game.
+		if (!e.enough) {
+			note(body, 'Fewer prizes than players: somebody will go home with'
+				+ ' nothing unless the shelf grows.', 'nwi-warnline');
+		}
+
+		if (e.rollDue) {
+			// THE ONE THING ON A CLOCK. Drawn as its own line rather than as a
+			// row with a button, because there is nothing to press: the page
+			// asks for the die itself the moment it is due (see onEwiRoll).
+			note(body, 'In the hat for ' + e.rollItem + ': '
+				+ (e.rollNames || []).join(', ')
+				+ ' — rolling 1d' + (e.rollNames || []).length
+				+ nextIn(e.rollDue, s.now), 'nwi-warnline');
+		}
+
+		var inPlay = e.inPlay || [];
+		if (!inPlay.length) {
+			note(body, e.rollDue ? '' : 'Nothing in play — '
+				+ (e.nextRound ? 'open round ' + e.nextRound + '.'
+					: (e.playing ? 'the final round is what is left.'
+						: 'everybody has won something.')));
+			return;
+		}
+		var table = el('table', 'nwi-table');
+		headRow(table, ['prize', 'who wants it', '']);
+		inPlay.forEach(function (p) {
+			var tr = el('tr', '');
+			tr.appendChild(copyCell('ei:' + p.id, p.item, 'nwi-name'));
+			tr.appendChild(copyCell('ew:' + p.id, p.who.join(', '), 'nwi-pick'));
+			var act = el('td', 'nwi-send');
+			// NO BUTTON AT ALL WHILE A ROLL IS PENDING, for the reason
+			// drawEwiMoves() says nothing else then: the room is waiting on
+			// one line.
+			if (e.rollDue) {
+				act.appendChild(el('span', 'nwi-quiet', 'waiting'));
+			} else if (p.who.length === 1) {
+				act.appendChild(button('Announce', function () {
+					move('ewiaward', String(p.id));
+				}, 'nwi-next'));
+			} else {
+				act.appendChild(button('Roll 1d' + p.who.length, function () {
+					move('ewiroll', String(p.id));
+				}, 'nwi-next'));
+			}
+			tr.appendChild(act);
+			table.appendChild(tr);
+		});
+		body.appendChild(table);
+	}
+
+	// WHO HAS WON WHAT, which is this game's Winners box.
+	//
+	// ITS OWN FUNCTION RATHER THAN A BRANCH IN drawWinners(). That one reads
+	// `announced` and offers the tick that decides what the scripted finish
+	// says, and this game has neither: every winner here was announced as
+	// they were drawn, by the host, a press at a time. What the two do share
+	// is the Send button, and for its reason -- a kmail refused because the
+	// item had been taken out of the case by hand is the commonest thing that
+	// goes wrong on a prize night.
+	function drawEwiWon(into, s) {
+		if (s.mode !== 'ewi' || !s.ewi) return;
+		var won = s.ewi.won || [];
+		if (!won.length) return;
+		var body = box(into, TITLES.winners);
+		note(body, countWord(won.length, 'winner') + ' so far.');
+		var table = el('table', 'nwi-table');
+		headRow(table, ['winner', 'prize', 'how', 'sent']);
+		won.forEach(function (w) {
+			var tr = el('tr', '');
+			// SHOWN, NOT `name`, for drawWinners()' reason: the row reads as
+			// the host talks, and the Send button below still hands the real
+			// KoL name back, because a prize addressed to a nickname goes to
+			// nobody.
+			tr.appendChild(copyCell('en:' + w.id, w.shown || w.name, 'nwi-name'));
+			tr.appendChild(copyCell('ep:' + w.id, w.item, 'nwi-pick'));
+			tr.appendChild(el('td', 'nwi-quiet', w.how === 'roll'
+				? 'won a roll' + (w.round ? ' in round ' + w.round : '')
+				: (w.round ? 'only one in round ' + w.round : 'the last one left')));
+			var act = el('td', 'nwi-send');
+			if (w.sent) {
+				act.appendChild(el('span', 'nwi-quiet', 'sent'));
+			} else if (s.phase === 'prizes') {
+				act.appendChild(button('Send', function () {
+					move('send', w.name);
+				}));
+			} else {
+				act.appendChild(el('span', 'nwi-quiet', 'not sent'));
+			}
+			tr.appendChild(act);
+			table.appendChild(tr);
+		});
+		body.appendChild(table);
+	}
+
 	function drawWinners(into, s) {
 		if (!s.winners.length) return;
 		var body = box(into, TITLES.winners);
@@ -1522,6 +1742,30 @@
 		move('completestep');
 	}
 
+	// THE ROLL'S CLOCK, beside the signup ladder's and the scripted finish's,
+	// and for their reason: the page is the only thing that can speak, so the
+	// page is the only thing that can decide a line goes out now.
+	//
+	// THE SERVER STILL DECIDES WHETHER IT IS DUE. nwiEwiReveal() refuses a
+	// reveal that is early, so a console opened mid-pause picks the roll up on
+	// its first poll and two consoles cannot both roll it. A backgrounded tab
+	// polls about once a minute, which makes the pause longer than a minute
+	// rather than wrong -- and the pause is for anticipation, so longer is the
+	// harmless direction.
+	//
+	// `saying` MATTERS HERE for nwiEwiReveal()'s own reason: the reveal hands
+	// back a line and sends a prize, and asking for it while the tie
+	// announcement is still going out would put the answer in the queue behind
+	// its own question.
+	function onEwiRoll(answer) {
+		if (answer.mode !== 'ewi' || !answer.ewi) return;
+		if (answer.phase !== 'prizes') return;
+		if (moving || saying) return;
+		if (!answer.ewi.rollDue) return;
+		if (answer.now < answer.ewi.rollDue) return;
+		move('ewireveal');
+	}
+
 	function drawSaid(s) {
 		if (!s.did) return;
 		var at = document.getElementById('nwi-said');
@@ -1553,6 +1797,44 @@
 		// rather than reads, and it is at the bottom of a long page.
 		if (!(TITLES.settings in folded)) folded[TITLES.settings] = true;
 		var body = box(at, TITLES.settings);
+
+		// WHICH GAME THE NEXT ONE IS, first in the box because it is the one
+		// setting that decides what every other line in it will say.
+		//
+		// RADIOS AND NOT A TICK. "Everybody Wins It [ ]" would make one game
+		// the absence of the other; they are two games.
+		//
+		// AND LOCKED WHILE ONE IS RUNNING. COwliCK, 2026-12-13, asked whether
+		// the mode is fixed before signups: "yes before signup". The server
+		// already behaves that way -- nwiOpen() writes the mode into the
+		// record and nothing reads the preference again -- so a host switching
+		// this mid-game would change nothing and be told nothing. Disabled,
+		// with the running game's own mode named under it.
+		var modes = el('div', 'nwi-setting');
+		modes.appendChild(el('span', 'nwi-label', 'The game'));
+		var running = s.phase !== 'idle' && s.phase !== 'done';
+		[['nwi', 'Nobody Wants It'], ['ewi', 'Everybody Wins It']].forEach(
+			function (row) {
+				var pick = el('label', 'nwi-mode');
+				var radio = el('input');
+				radio.type = 'radio';
+				radio.name = 'nwi-mode';
+				radio.checked = (s.modePref || 'nwi') === row[0];
+				radio.disabled = running;
+				radio.onchange = function () {
+					if (radio.checked) setPref('nwiMode', row[0]);
+				};
+				pick.appendChild(radio);
+				pick.appendChild(el('span', null, ' ' + row[1]));
+				modes.appendChild(pick);
+			});
+		body.appendChild(modes);
+		if (running) {
+			note(body, 'A game is running as '
+				+ (s.mode === 'ewi' ? 'Everybody Wins It' : 'Nobody Wants It')
+				+ ' — the next one is chosen once this one is finished.',
+				'nwi-quiet');
+		}
 
 		var dry = el('label', 'nwi-setting');
 		var tick = el('input');
@@ -1692,7 +1974,10 @@
 		 ['nwiNudgeAfterMinutes', 'Quiet before a nudge for picks (minutes, 0 = at once)',
 			String(s.nudgeAfter)],
 		 ['nwiTypoMax', 'Letters a pick may be wrong (0 = exact only)', String(s.typoMax)],
-		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)]
+		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)],
+		 ['nwiRollPauseSeconds',
+			'Everybody Wins It: pause before a roll (seconds)',
+			String(s.rollPause)]
 		].forEach(function (row) {
 			var wrap = el('label', 'nwi-setting');
 			wrap.appendChild(el('span', 'nwi-label', row[1]));
@@ -1719,7 +2004,7 @@
 			setStatus(answer && answer.error ? answer.error : 'no answer');
 			return;
 		}
-		var stage = stageOf(answer.phase);
+		var stage = stageOf(answer.phase, answer.mode);
 		var head = stage.title;
 		if (answer.phase === 'signups') {
 			var left = countdown(answer.closeAt, answer.now);
@@ -1743,6 +2028,7 @@
 		sayThem(answer);
 		onTheClock(answer);
 		onComplete(answer);
+		onEwiRoll(answer);
 
 		// THE THIRD REGION THAT HOLDS A TEXT BOX, since the roster grew a
 		// nickname a row. Without this, typing one would be thrown away by the
@@ -1754,6 +2040,13 @@
 			if (answer.phase !== 'idle') {
 				drawRoster(body, answer);
 				drawShelf(body, answer);
+				// THE ROUND ABOVE THE SHELF WOULD BE BETTER and is not worth
+				// the churn: the shelf is where the host looks while they are
+				// stocking it, and by the time the rounds run they are reading
+				// the box the buttons are in. Both are foldable, and the page
+				// remembers which (see box()).
+				drawEwiRound(body, answer);
+				drawEwiWon(body, answer);
 				drawContested(body, answer);
 				drawWinners(body, answer);
 			}

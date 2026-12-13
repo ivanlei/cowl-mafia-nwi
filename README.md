@@ -129,6 +129,66 @@ on a clock inside signups, and closes them when their time is up unless
 decision, so **Complete game** will read it out for you — after you have pressed
 that button and agreed to the question it asks.
 
+## The other game: Everybody Wins It
+
+Same evening, same machinery, opposite rule. In **Nobody Wants It** about seven
+players in ten go home with nothing, which is the joke and the reason for the
+story. **Everybody Wins It** is the other way round: players send a
+**ranked list** of the prizes they want, and the game is resolved round by
+round until everybody has one.
+
+```
+set nwiMode = ewi
+```
+
+One setting, and it is read **once, when signups open** — a game is the game it
+opened as, so switching this mid-game changes nothing and the console says so
+with the radio greyed out. Everything up to the picks is the game you already
+know: the same signups with no keyword, the same warning ladder, the same
+Display Case shelf, the same nicknames, `!nick` and `!shelf`.
+
+What changes is the picks and the reveal.
+
+**A list instead of a name.** `spice melange, pottery hat, foul line` in one
+PM, best first, commas between. You are told what it made of them, in order.
+A name twice is dropped without comment — a rank that cannot be reached is
+nothing to decide — and **one entry it cannot read refuses the whole list**,
+naming the words that failed, because a list where four of five were taken is
+not the ranking anybody sent.
+
+**A round at a time, and you drive it.** In round one, every prize that is
+somebody's first choice is given out. One name on a prize and it is theirs:
+*We have a winner! Spile wins the pottery hat!* Several names and it is a die
+roll, read out as
+
+```
+Spile (1), Tenon (2) & Dowel (3) all want the pottery hat.
+    [a minute later]
+Rolling 1d3 gives 2. Tenon wins the pottery hat.
+```
+
+A winner leaves the game. The losers of a roll stay in, and their second
+choice is considered in round two along with everybody else's. A choice that
+was already given out in an earlier round simply isn't in play, so that player
+sits the round out and their next choice comes up next round.
+
+Every step is a button — one to open a round, one for each prize in it — so
+there is room for as much banter between reveals as you like. The one thing on
+a clock is the minute between a roll being called and the die landing, which
+is there for the anticipation and is `nwiRollPauseSeconds` if a minute is not
+your pace.
+
+**Then the final round.** Once every list is used up, whatever is left on the
+shelf is rolled for among whoever is still empty-handed — which is also where
+a prize nobody ranked at all ends up. **With at least as many prizes as
+players, everybody wins something**, and the console says so while you are
+still stocking the case if that is not true yet.
+
+Nothing is pressed for you and nothing is announced that you did not press, as
+in the other game. **Complete game** is the one thing missing: it reads a
+Nobody Wants It tally out, and this game has no such moment — its reveal *is*
+the giving out, a press at a time. **Finish the game** closes it as usual.
+
 ## Installing
 
 In KoLmafia's gCLI:
@@ -161,6 +221,8 @@ gCLI lists them and the console page edits the ones you change often.
 
 | | |
 |---|---|
+| `nwiMode` | which game: `nwi` (default) or `ewi` for [Everybody Wins It](#the-other-game-everybody-wins-it). Read once, when signups open, and written into that game's record — so a game is the game it opened as and changing this mid-game is the next game's setting. |
+| `nwiRollPauseSeconds` | Everybody Wins It: how long between a roll being called and the die landing (default `60`). The pause is for the anticipation, so it is the one thing here on a clock. |
 | `nwiShelfName` | the Display Case shelf the prizes are on (default `NWI`) |
 | `nwiPlayerCap` | `0` for unlimited, or a fixed number |
 | `nwiNicknames` | what the host calls people, `name=nick` separated by `\|`, set from the box beside each name on the roster **or by the player with `!nick`**. The last one written wins and neither outranks the other: a host types over a nickname they do not like, and a player types over one the host gave them. At most 20 characters. Every line the script says uses the nickname; it still PMs the real name. They outlive the game. |
@@ -194,6 +256,14 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayBonusPrize` | the line that tells the channel about one bonus prize, said once for each. `<item>` is the prize, `<bonus>` what comes with it. |
 | `nwiPrizeNoteMystery` | the note in a mystery winner's kmail, which is where the reveal lives: `Surprise! There was <items> inside your <prize>.` A bonus keeps `nwiPrizeNote`, since the announcement already said what was coming. |
 | `nwiSayPickSeveral`, `nwiSayPickNear`, `nwiSayPickNearOne`, `nwiSayPickNoneClose` | the three ways a pick is refused: several prizes matched, nothing matched but something is close (one, or more than one), nothing close at all. **None of them asks a question.** The near lines used to read `Did you mean X or Y?`, and players answered `Yes` — which a matcher that reads item names can only refuse. Each one names what it found and says what to send. |
+| `nwiSayEwiOpen`, `nwiSayEwiOpenElsewhere`, `nwiSayEwiWarning`, `nwiSayEwiWarningElsewhere`, `nwiSayEwiFinalWarning`, `nwiSayEwiClosedElsewhere`, `nwiSayEwiPicks` | Everybody Wins It's twins of the lines that name the game or ask for a pick. Separate settings rather than a `<game>` token in the originals, for the reason the near lines above are separate: the defaults name Nobody Wants It or ask for one item, and a host who has reworded theirs keeps what they wrote. Everything else it says — the confirmations, the nudges, the shelf offer, the nickname answers, `Signups are now CLOSED` — names neither game and is shared. |
+| `nwiSayEwiTakenList` | what a player is told their list reads as: `Got it, in this order: <items>`. **In order**, because a fuzzy matcher is only safe if they can see what it made of them, and here the ranking is theirs too. |
+| `nwiSayEwiListRefused`, `nwiSayEwiListRefusedOne`, `nwiSayEwiListRefusedNone` | the three ways a list is refused, the same split as the pick refusals above: several prizes matched, nothing matched but something is close, nothing close at all. All three **name the words that failed** and say that nothing was taken — `I couldn't find that on the shelf` is answerable when one name was sent and unanswerable when five were. |
+| `nwiSayEwiRound` | `Beginning winners for round <round>` — said only when the round has somebody winning outright in it. A round that opens straight onto a roll has no winners to put it in front of. |
+| `nwiSayEwiWinner`, `nwiSayEwiWinnerBonus` | `We have a winner! <name> wins <item>!`, and the same with `<bonus>` for a prize with something attached. A mystery uses the plain line, which is the point of a mystery. |
+| `nwiSayEwiTie` | `<names> all want <item>.` — `<names>` numbered, `A (1), B (2) & C (3)`, because the next sentence out is a number. `<n>` is how many. |
+| `nwiSayEwiRoll`, `nwiSayEwiRollBonus` | `Rolling 1d<n> gives <roll>. <name> wins <item>.` |
+| `nwiSayEwiFinalRound` | the line that opens the final round, where what is left is rolled for among whoever is left. |
 | `nwiSay…` | every line it says, in your words |
 
 ## Letting it finish
@@ -299,6 +369,22 @@ game uses. The winners are `nwiTally()`'s, not a second opinion.
 Nicknames are read as they are *now*, so renaming somebody finds their old
 games under the new name.
 
+An **Everybody Wins It** game says so on its first line and lists its winners
+the same way, with `a roll` instead of `won` where a die decided it and
+`nothing` for anybody the game left empty-handed — which in a game named for
+everybody winning is the line worth being able to find again.
+
+```
+2026-12-13 21:10  --  Everybody Wins It, 4 players, 4 won, 1 not given out
+    won      Spile           Hodgman's imaginary hamster
+    a roll   Tenon           peace turkey outline
+    a roll   Dowel           plover's egg
+    won      Gudgeon         earthenware muffin tin
+```
+
+Games before 2026-12-13 have no mode recorded and are all Nobody Wants It
+games, which is what a missing mode means.
+
 ### The same thing as a page
 
 **Nobody Wants It History**, in the relay browser's Scripts menu beside the
@@ -310,6 +396,16 @@ same records:
 | **Games** | every game, newest first; opening one shows its shelf, who picked each prize, and how many of it went. A won row is faintly green, a contested one faintly red, and one nobody wanted is grey — the commonest of the three, which is why it is not red. |
 | **By Item** | an item that has ever been on a shelf: how often it appeared, how often it was won, and a histogram of how many people wanted it each time. |
 | **By Player** | by KoL name or by what you call them now, either box completing the other: every prize they ever picked, and whether they got it. |
+
+**Games** marks an Everybody Wins It game on its row — without it a night of
+one reads as a freakishly good night of the other, forty won and nothing
+contested — and drops the `nobody` tag, which is the thing that game cannot
+have. **By Item** and **By Player** leave those games out and say how many they
+left out. The reason is the "who wanted it" column: in Nobody Wants It it is
+everybody who asked, and in Everybody Wins It a roll's losers are not in the
+record once the die has landed, so folding the two together would give both
+views a column that quietly means one thing on some rows and another on
+others.
 
 The losers of a contested prize are a button: pressing it copies the names
 ready to drop into a sentence — `Al & Dove`, or `Al, Dove & Skent` — which is
@@ -399,6 +495,26 @@ script which will not compile is served as a one-byte 404** — no error, no
 stack trace, just a page that stopped — so it resolves every function call in
 every ASH file against that file's imports, as well as parsing the JavaScript
 and running the node tests.
+
+It is not the whole of that check, and the gap is worth knowing: it asks
+whether a name exists *somewhere* in the file's imports, and **ASH resolves a
+call against what it has already read**. A helper defined below its own caller
+passes the gate and breaks the build — which happened on 2026-12-13, to a key
+builder written at the bottom of the file and called four hundred lines above
+it. The thing that catches it is running the tests, which compiles everything:
+
+```
+printf '\n\n%s\nexit\n' 'call tests/nwi_ewi.test.ash' | ./nwi-mafia.sh --CLI
+```
+
+The two blank lines are the login prompt. A run like that is **logged out**, so
+`set_property` is a no-op and `get_property` answers `""` — which is why
+`tests/nwi_ewi.test.ash` and `tests/nwi_ewilist.test.ash` hand hand-built rows
+and a hand-built shelf straight to the resolver and the matcher and touch no
+preference at all, and why `relay/nwi_ewi.ash` reads rows and only rows. The
+suites that do set a preference (`nwi_chat`, `nwi_match`, parts of `nwi_game`)
+report their settings checks as failures there and have to be run from a
+logged-in gCLI.
 
 Conventions are lifted from
 [cowl-mafia-ar](https://github.com/ivanlei/cowl-mafia-ar), which is

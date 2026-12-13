@@ -33,6 +33,25 @@ int nwiPrefInt(string name, int fallback) {
 
 // --- What the game is ------------------------------------------------------
 
+// WHICH OF THE TWO GAMES THIS IS.
+//
+//   nwi   Nobody Wants It: one pick each, a prize exactly one person asked
+//         for goes to them, a prize two or more asked for goes to nobody.
+//   ewi   Everybody Wins It: a ranked list each, resolved a round at a time
+//         until everybody has something. See nwi_ewi.ash.
+//
+// READ ONCE, AT nwiOpen(), AND WRITTEN INTO THE GAME. Everything after that
+// asks the record (nwiEwi(rows)) and not this preference, because a game is
+// the game it opened as: a host who switches the setting while one is running
+// would otherwise have a record half resolved by each rule, which is not a
+// state any of this code could be written to survive.
+//
+// An unknown value answers nwi. There is no third game, and a typo that
+// silently ran the OTHER one is the worst way to find that out.
+string nwiMode() {
+	return nwiPref("nwiMode", "nwi") == "ewi" ? "ewi" : "nwi";
+}
+
 // The Display Case shelf the prizes sit on. Matched case-insensitively against
 // the shelf headings KoL returns, so "NWI" finds a shelf called "nwi" or
 // "NWI prizes".
@@ -457,6 +476,26 @@ int nwiCompleteGapSeconds() {
 	return set < 1 ? 1 : set;
 }
 
+// HOW LONG A ROLL HANGS IN THE AIR, in seconds, in Everybody Wins It.
+//
+// Not pacing. Every other gap in this file is about not flooding a channel;
+// this one is the point of the thing -- four names are read out, nothing
+// happens for a minute while the room says what it thinks, and then the die
+// comes down. COwliCK, 2026-12-13: "the 1-min is for the roll to build
+// anticipation".
+//
+// A setting because a minute is right for a room of fifty and far too long
+// for a table of four, and because a dry run wants it at five.
+//
+// Floored at one for nwiCompleteGapSeconds()'s reason: at nought the page
+// would reveal on its next three-second poll, which is not a pause. Not
+// capped, for the same reason that one is not -- nothing waits on it, it is
+// a moment the page compares the clock against.
+int nwiRollPauseSeconds() {
+	int set = nwiPrefInt("nwiRollPauseSeconds", 60);
+	return set < 1 ? 1 : set;
+}
+
 // --- What it says ----------------------------------------------------------
 //
 // <freq> is replaced with nwiTalkieFrequency(), <channel> with
@@ -464,6 +503,11 @@ int nwiCompleteGapSeconds() {
 // with the warning ("Ten minute"), <names> with a comma-joined list, <shelf>
 // with the shelf's name. A line with no placeholder in it is used as it
 // stands.
+//
+// THESE ARE NOBODY WANTS IT'S WORDS. The lines below whose wording is about
+// which game it is have a twin under "Everybody Wins It" further down. The
+// move that says each one is what chooses between the two, off the game's own
+// `mode` row -- see nwiEwi() in nwi_game.ash.
 
 string nwiSayOpen() {
 	return nwiPref("nwiSayOpen",
@@ -712,6 +756,168 @@ string nwiSayWinnerBonus() {
 // everybody rather than about somebody.
 string nwiSayThanks() {
 	return nwiPref("nwiSayThanks", "Thank you all for playing!");
+}
+
+// --- Everybody Wins It ------------------------------------------------------
+//
+// THE OTHER GAME'S WORDS, all together, because a host switching to it is
+// rewording a game and not a line.
+//
+// WHY THESE ARE SEPARATE SETTINGS and not the same ones with <game> dropped
+// into them: the defaults above name Nobody Wants It and describe its rule --
+// "PM me the name of an item on that shelf, and if nobody else wants it you'll
+// get to keep it" is not a sentence an Everybody Wins It player should ever
+// read -- and hosts have already reworded their own copies. A token would
+// rewrite what they wrote; a second set leaves it alone.
+//
+// Only the lines whose words are about WHICH GAME IT IS have a twin here.
+// Everything else it says -- the confirmations, the nudges, the shelf offer,
+// the nickname answers, "Signups are now CLOSED." -- is true in both games and
+// is not duplicated.
+
+string nwiSayEwiOpen() {
+	return nwiPref("nwiSayEwiOpen",
+		"Signups for Everybody Wins It are now OPEN. PM to join.");
+}
+
+// The signpost, naming where the game is through <channel>. See
+// nwiSayOpenElsewhere(), whose reasoning this inherits whole.
+string nwiSayEwiOpenElsewhere() {
+	return nwiPref("nwiSayEwiOpenElsewhere",
+		"Signups for Everybody Wins It are now OPEN in <channel>.");
+}
+
+string nwiSayEwiWarning() {
+	return nwiPref("nwiSayEwiWarning",
+		"<when> warning. Signups for Everybody Wins It are now OPEN. PM to join.");
+}
+
+string nwiSayEwiWarningElsewhere() {
+	return nwiPref("nwiSayEwiWarningElsewhere",
+		"<when> warning. Signups for Everybody Wins It are now OPEN in <channel>.");
+}
+
+// nwiSayEwiFinalWarning AND NOT nwiSayEwiFinal, which would read as the final
+// ROUND -- a thing this game has and that has its own line below. The signup
+// ladder's last rung is what this is.
+string nwiSayEwiFinalWarning() {
+	return nwiPref("nwiSayEwiFinalWarning",
+		"Final warning. Signups for Everybody Wins It are now OPEN. PM to join. Finalizing prizes.");
+}
+
+string nwiSayEwiClosedElsewhere() {
+	return nwiPref("nwiSayEwiClosedElsewhere",
+		"Signups for Everybody Wins It are now CLOSED.");
+}
+
+// THE INSTRUCTION, which is the one line of the two games that cannot be
+// shared: this one asks for several items in an order and says what the order
+// is for. <shelf> is the shelf's name.
+string nwiSayEwiPicks() {
+	return nwiPref("nwiSayEwiPicks",
+		"If I called your name please make your way to my Display Case and find the shelf marked <shelf>. PM me a list of the prizes you want, best first, separated by commas -- everybody wins something, and the higher a prize is on your list the earlier you have a shot at it!");
+}
+
+// WHAT THE SCRIPT READ, said back in the order it will use. The pick path says
+// one item back for the reason this says several -- a fuzzy matcher is only
+// safe if the player can see what it made of them -- and here the ORDER is
+// half of what they sent, so it is half of what has to be read back.
+// <items> is the list, comma-joined, as the matcher resolved it.
+string nwiSayEwiTakenList() {
+	return nwiPref("nwiSayEwiTakenList", "Got it, in this order: <items>");
+}
+
+// THE ROUND, announced. <round> is the number.
+//
+// SAID ONLY WHEN THE ROUND HAS A SOLE WINNER IN IT. COwliCK, 2026-12-13: "if
+// nobody won a round via being the sole picker, then don't announce winners,
+// move to rolls." The sentence is about winners, so a round with none of them
+// has nothing to put this in front of.
+string nwiSayEwiRound() {
+	return nwiPref("nwiSayEwiRound", "Beginning winners for round <round>");
+}
+
+// ONE PLAYER, NOBODY ELSE WANTED IT AT THIS RANK. <name> is the nickname where
+// they have one, <item> the prize.
+string nwiSayEwiWinner() {
+	return nwiPref("nwiSayEwiWinner", "We have a winner! <name> wins <item>!");
+}
+
+// THE SAME LINE WHEN THE PRIZE CARRIES A BONUS, with the extras named in it --
+// nwiWinnerPiece()'s rule, which exists because a bonus revealed in only one
+// of the ways a winner is read out is a bonus half the games never mention.
+// A mystery has no form of its own here either, for the same reason it has
+// none there: announcing as its token is what keeps it a mystery.
+string nwiSayEwiWinnerBonus() {
+	return nwiPref("nwiSayEwiWinnerBonus",
+		"We have a winner! <name> wins <item> (with <bonus>)!");
+}
+
+// SEVERAL PLAYERS ON ONE PRIZE, which in this game is a roll and not a loss.
+//
+// <names> IS NUMBERED -- "Spile (1), Tenon (2) & Dowel (3)" -- because the
+// next line says which number came up, and a room that cannot see whose number
+// was whose is a room that has to be told the answer twice. nwiJoinNumbered()
+// builds it. <item> is the prize, <n> how many are on it.
+string nwiSayEwiTie() {
+	return nwiPref("nwiSayEwiTie", "<names> all want <item>.");
+}
+
+// AND THE DIE COMING DOWN, nwiRollPauseSeconds() later. <n> is how many were
+// in it, <roll> what came up, <name> whose number that was, <item> the prize.
+string nwiSayEwiRoll() {
+	return nwiPref("nwiSayEwiRoll",
+		"Rolling 1d<n> gives <roll>. <name> wins <item>.");
+}
+
+// The same, for a prize with a bonus on it. See nwiSayEwiWinnerBonus().
+string nwiSayEwiRollBonus() {
+	return nwiPref("nwiSayEwiRollBonus",
+		"Rolling 1d<n> gives <roll>. <name> wins <item> (with <bonus>).");
+}
+
+// WHEN ONE ENTRY OF A LIST CANNOT BE READ, which refuses the whole list --
+// COwliCK, 2026-12-13, choosing that over keeping the entries that did read.
+// Nothing is recorded, so the sentence has to say so and has to say which
+// words it was: "I couldn't find that on the shelf" is the pick path's line
+// and its "that" is unanswerable when five things were sent in one message.
+//
+// THREE OF THEM, the same split the pick path makes for the same reason --
+// "The closest I have are X" with one suggestion in it is the kind of thing
+// nobody notices until a player is reading it. <words> is the entry as they
+// typed it, <items> the prizes it could have been, joined `A`, `A or B`,
+// `A, B or C`.
+//
+// NONE OF THEM ASKS A QUESTION, which is the rule the whole pick path was
+// reworded for on 2026-12-11: players answer a question with "Yes", and a
+// matcher that reads item names can only refuse that.
+string nwiSayEwiListRefused() {
+	return nwiPref("nwiSayEwiListRefused",
+		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
+		+ " it. The closest I have are <items>. Send the whole list again with"
+		+ " that one fixed.");
+}
+
+string nwiSayEwiListRefusedOne() {
+	return nwiPref("nwiSayEwiListRefusedOne",
+		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
+		+ " it. The closest I have is <items>. Send the whole list again with"
+		+ " that one fixed.");
+}
+
+string nwiSayEwiListRefusedNone() {
+	return nwiPref("nwiSayEwiListRefusedNone",
+		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
+		+ " it. Nothing on the shelf is close to that -- send <command> and"
+		+ " I'll mail you all <n>, then send your list again.");
+}
+
+// THE LAST ROUND, where what is left is rolled for by whoever is left. Nobody
+// is choosing any more -- every list has been used up -- so this line is the
+// warning that the game has changed shape.
+string nwiSayEwiFinalRound() {
+	return nwiPref("nwiSayEwiFinalRound",
+		"Everybody still empty-handed is in the hat for what's left!");
 }
 
 // --- What it says in a PM --------------------------------------------------

@@ -162,6 +162,59 @@ void nwiBotPick(string sender, string said) {
 	nwiSayTo(sender, nwiFill(nwiSayPickTaken(), "item", nwiItemName(got.what)));
 }
 
+// --- The other game's pick: a ranked list -------------------------------------
+//
+// nwiBotPick()'s twin, decision for decision, because the two have to behave
+// the same way about everything except the shape of what arrived: the same
+// door, the same held-until-the-shelf-is-up promise, the same refusal to let
+// an unreadable message overwrite a readable one, and the same reading back of
+// what it made of them.
+void nwiBotList(string sender, string said) {
+	// THE SAME DOOR, for nwiBotPick()'s reason: one filtered value from here
+	// on, so the matcher, the record and the console cannot disagree about
+	// what somebody typed.
+	said = nwiSaidClean(said);
+	nwi_prize [item] shelf = nwiShelf();
+
+	// HELD, NOT REFUSED -- see nwiBotPick(). A list sent while the host is
+	// still stocking the case is recorded with no ids against it and read
+	// again when the shelf arrives (nwiRematch).
+	if (count(shelf) == 0) {
+		if (!nwiHasList(sender)) {
+			int [int] none;
+			nwiSetList(sender, none, said, "held");
+		}
+		nwiSayTo(sender, nwiSayPickHeld());
+		return;
+	}
+
+	nwi_listread got = nwiReadList(said, shelf);
+	if (!got.ok) {
+		// KEPT, BUT NOT AS A LIST, and only when there is nothing of theirs to
+		// lose: nwiHasList() is nwiHasPick()'s rule and matters more here,
+		// since a list is five choices and a sixth one's typo must not cost
+		// the five. The words are still recorded so the host can read them.
+		if (!nwiHasList(sender)) {
+			int [int] none;
+			nwiSetList(sender, none, said, "");
+		}
+		// A LIST THAT HELD NOTHING AT ALL -- somebody talking -- gets the
+		// pick path's refusal, because there is no entry to name back at
+		// them. Anything with a bad entry in it gets that entry quoted.
+		nwiSayTo(sender, got.failed == ""
+			? nwiPickRefusal(got.near, count(shelf))
+			: nwiListRefusal(got.near, count(shelf), got.failed));
+		return;
+	}
+
+	nwiSetList(sender, got.ids, said, "");
+	// SAID BACK, IN ORDER, EVERY TIME. The pick path reads one item back
+	// because a fuzzy matcher is only safe if the player can see what it made
+	// of them; here the ORDER is half of what they sent, so it is half of what
+	// has to be read back.
+	nwiSayTo(sender, nwiFill(nwiSayEwiTakenList(), "items", got.named));
+}
+
 // The chatbot's half of nwiMoveSaid(). A move made from the console hands its
 // channel grafs back in the answer and the page says them; the chatbot has no
 // answer to hand anything back in, so its grafs are parked for the console to
@@ -504,7 +557,11 @@ void nwiChat(string sender, string message, string channel) {
 	if (nwiIsPlayer(sender)) {
 		// A player talking after the picks are closed is talking, not picking.
 		if (stage == "tally" || stage == "prizes") return;
-		nwiBotPick(sender, message);
+		// WHICH GAME IT IS decides what a message from a player is: one item
+		// in Nobody Wants It, a ranked list in Everybody Wins It. Off the
+		// record and not the preference -- see nwiEwi() in nwi_game.ash.
+		if (nwiEwi()) nwiBotList(sender, message);
+		else nwiBotPick(sender, message);
 		return;
 	}
 
@@ -527,7 +584,7 @@ record nwi_rematch {
 	int stillHeld;
 };
 
-nwi_rematch nwiRematch() {
+nwi_rematch nwiRematchPicks() {
 	nwi_rematch out;
 	nwi_prize [item] shelf = nwiShelf();
 	if (count(shelf) == 0) return out;
@@ -559,4 +616,52 @@ nwi_rematch nwiRematch() {
 		nwiSayTo(who, nwiFill(nwiSayPickTaken(), "item", nwiItemName(got.what)));
 	}
 	return out;
+}
+
+// THE SAME PROMISE, KEPT FOR A RANKED LIST. A list sent while the case was
+// still being stocked was answered with "I'll check it when the shelf is up",
+// and this is where that is honoured.
+//
+// ALL OR NOTHING, exactly as a list arriving live is -- nwiReadList() refuses
+// the whole thing over one bad entry, and a list rematched against a shelf
+// that still does not hold one of its entries is in the same position. The
+// difference is only that this one has already been waiting.
+nwi_rematch nwiRematchLists() {
+	nwi_rematch out;
+	nwi_prize [item] shelf = nwiShelf();
+	if (count(shelf) == 0) return out;
+	nwi_player [string] players = nwiPlayers();
+
+	foreach key, list in nwiLists() {
+		if (count(nwiListItems(list)) > 0) continue;
+		if (!(players contains key) || players[key].state != "in") continue;
+		string who = players[key].name;
+		nwi_listread got = nwiReadList(list.said, shelf);
+		if (!got.ok) {
+			out.stillHeld = out.stillHeld + 1;
+			// ONE REJECTION PER MESSAGE, AND ONLY TO SOMEBODY OWED ONE, which
+			// is nwiRematchPicks()'s rule and matters for its reason: the host
+			// re-reads the shelf every time they add a prize, and without this
+			// test every unreadable message would be rejected again on each
+			// refresh.
+			if (list.state == "held") {
+				int [int] none;
+				nwiSayTo(who, got.failed == ""
+					? nwiPickRefusal(got.near, count(shelf))
+					: nwiListRefusal(got.near, count(shelf), got.failed));
+				nwiSetList(who, none, list.said, "");
+			}
+			continue;
+		}
+		nwiSetList(who, got.ids, list.said, "");
+		out.matched = out.matched + 1;
+		nwiSayTo(who, nwiFill(nwiSayEwiTakenList(), "items", got.named));
+	}
+	return out;
+}
+
+// The one the console calls, either way. Which game it is comes off the
+// record -- see nwiEwi() in nwi_game.ash.
+nwi_rematch nwiRematch() {
+	return nwiEwi() ? nwiRematchLists() : nwiRematchPicks();
 }

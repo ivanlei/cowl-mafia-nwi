@@ -430,6 +430,17 @@ button.nwi-quiet {
 	margin: 4px 0;
 }
 
+/* THE TWO GAMES' RADIOS, which sit on one .nwi-setting row with the label.
+   Their own rule because a radio and its words have to stay together when the
+   row wraps -- that row is a flex box, and without this the second game's name
+   can end up under the first game's button. */
+.nwi-mode {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	white-space: nowrap;
+}
+
 .nwi-text {
 	font-family: inherit;
 	font-size: 13px;

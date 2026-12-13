@@ -35,6 +35,15 @@ string nwiHelp() {
 	row("remove &lt;player&gt;", "take a name off -- a PM that was never a signup. Says nothing");
 	row("tally", "close the picks and work out the game");
 	row("winners", "read the winner list out AND send every prize -- again for any left");
+	// EVERYBODY WINS IT'S OWN WORDS, named for what the host would say rather
+	// than for the record row behind them. They are in the same table as the
+	// rest because they are the same game up to here, and a second help table
+	// would be a page a host has to know to ask for.
+	row("round", "Everybody Wins It: open the next round");
+	row("award &lt;item id&gt;", "give a prize nobody else chose at this rank");
+	row("roll &lt;item id&gt;", "start the roll for a prize several people chose");
+	row("reveal", "roll the die now, once the pause is up");
+	row("final", "open the final round: what is left, among whoever is left");
 	row("send &lt;player&gt;", "send that winner their prize");
 	row("finish", "close the game");
 	row("abort", "abandon it without finishing");
@@ -94,9 +103,58 @@ void nwiStatus() {
 	nwi_prize [item] shelf = nwiShelf();
 	print("  shelf: " + (count(shelf) == 0 ? "not read yet" : count(shelf) + " prizes"));
 
+	string [string] rows = nwiRead();
+	boolean ewi = nwiEwi(rows);
+
 	string [int] missing = nwiMissing();
 	if (count(missing) > 0) {
-		print("  still to pick (" + count(missing) + "): " + nwiJoinNames(missing));
+		print("  still to " + (ewi ? "send a list" : "pick")
+			+ " (" + count(missing) + "): " + nwiJoinNames(missing));
+	}
+
+	// EVERYBODY WINS IT INSTEAD OF THE TALLY, because this game has no tally:
+	// nwiTally() reads `pick:` rows and an Everybody Wins It record holds
+	// `list:` rows and the prizes it has already given out.
+	//
+	// WITH EVERY PRIZE'S ITEM ID, which is the whole reason this block is
+	// worth printing: `nwi award` and `nwi roll` take an id, and without this
+	// a host at the gCLI would have no way to learn one but to go and look it
+	// up. The console's rows carry the same ids.
+	if (ewi) {
+		print("  " + (nwiEwiFinal(rows) ? "the final round"
+			: (nwiEwiRound(rows) == 0 ? "no round open yet"
+				: "round " + nwiEwiRound(rows)))
+			+ ": " + count(nwiEwiPlaying(rows)) + " still empty-handed, "
+			+ count(nwiEwiLeftovers(rows)) + " prize(s) not given out");
+		if (!nwiEwiEnoughPrizes(rows)) {
+			print("    fewer prizes than players: somebody goes home with"
+				+ " nothing unless the shelf grows", "red");
+		}
+		nwi_roll pending = nwiEwiPending(rows);
+		if (pending.what != 0) {
+			print("    rolling for " + nwiPrizeNameOf(pending.what) + " among "
+				+ nwiJoinNames(nwiShownAll(nwiRollPlayers(pending)))
+				+ " -- `nwi reveal` when the pause is up", "olive");
+		} else {
+			int [int] offering;
+			if (nwiEwiFinal(rows)) offering = nwiEwiLeftovers(rows);
+			else offering = nwiEwiRoundItems(rows, nwiEwiRound(rows));
+			foreach i, id in offering {
+				string [int] who = nwiEwiContenders(rows, id);
+				if (count(who) == 0) continue;
+				print("    " + id + "  " + nwiPrizeNameOf(id) + ": "
+					+ nwiJoinNames(nwiShownAll(who))
+					+ (count(who) == 1 ? "  (`nwi award " + id + "`)"
+						: "  (`nwi roll " + id + "`)"), "olive");
+			}
+		}
+		foreach id, won in nwiEwiWon(rows) {
+			print("    won: " + nwiPrizeNameOf(id) + " -- "
+				+ nwiShown(nwiEwiNameOf(rows, won.player))
+				+ (won.how == "roll" ? " (a roll)" : ""), "green");
+		}
+		if (nwiDryRun()) print("  DRY RUN: nothing is actually said", "olive");
+		return;
 	}
 
 	nwi_tally got = nwiTally();
@@ -256,6 +314,33 @@ void main(string ... words) {
 		return;
 	case "winners":
 		nwiSayMove(nwiWinners());
+		return;
+	// THE SAME MOVES THE CONSOLE'S BUTTONS SEND. `award` and `roll` take an
+	// item id rather than a name: both are read off the page's own rows, and
+	// a fuzzy match is the wrong thing to put between a host and fifty people
+	// waiting on a prize. `nwi status` prints the shelf with its ids.
+	case "round":
+		nwiSayMove(nwiEwiBeginRound());
+		return;
+	case "award":
+		if (rest == "") {
+			print("nwi: award which prize? (an item id)", "red");
+			return;
+		}
+		nwiSayMove(nwiEwiAward(rest));
+		return;
+	case "roll":
+		if (rest == "") {
+			print("nwi: roll for which prize? (an item id)", "red");
+			return;
+		}
+		nwiSayMove(nwiEwiRollFor(rest));
+		return;
+	case "reveal":
+		nwiSayMove(nwiEwiReveal());
+		return;
+	case "final":
+		nwiSayMove(nwiEwiFinalRound());
 		return;
 	case "send":
 		if (rest == "") {
