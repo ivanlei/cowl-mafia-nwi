@@ -189,6 +189,10 @@ in the other game. **Complete game** is the one thing missing: it reads a
 Nobody Wants It tally out, and this game has no such moment — its reveal *is*
 the giving out, a press at a time. **Finish the game** closes it as usual.
 
+A whole game of it, played against itself with five players and five prizes,
+is `tests/nwi_ewigame.test.ash` — worth running after any change to the rounds,
+and worth reading as the shortest description of what the host actually does.
+
 ## Installing
 
 In KoLmafia's gCLI:
@@ -515,6 +519,25 @@ preference at all, and why `relay/nwi_ewi.ash` reads rows and only rows. The
 suites that do set a preference (`nwi_chat`, `nwi_match`, parts of `nwi_game`)
 report their settings checks as failures there and have to be run from a
 logged-in gCLI.
+
+Two rules for a test that must be run that way, both of them written after
+being broken on 2026-12-13, against a real install mid-session:
+
+- **Pin every setting it reads, `nwiMode` included.** `tests/nwi_game.test.ash`
+  already pinned the player cap, the channel ticks and the rest; the mode was
+  new and nobody added it, so on a host who had set `nwiMode = ewi` that file
+  opened its own game as Everybody Wins It and read all five picks as ranked
+  lists. Fourteen checks failed and not one of them was about anything wrong.
+- **Bound every loop, however obviously it must terminate.** These tests move
+  `nwiPhase`, and they put it back only if they reach their own last line. A
+  loop whose condition the loop body is supposed to change does not terminate
+  when an earlier check has failed and every move inside it is refused:
+  `tests/nwi_ewigame.test.ash`'s round loop span at eight thousand refusals a
+  second against a live KoLmafia, with a host's `nwiPhase` held where the test
+  had put it, until it was stopped by hand with
+  `curl 'http://127.0.0.1:60080/KoLmafia/sideCommand?cmd=abort&pwd=...'`.
+  A guard counter costs one line, and it is the difference between a failed
+  check and a failed check that also leaves somebody's game broken.
 
 Conventions are lifted from
 [cowl-mafia-ar](https://github.com/ivanlei/cowl-mafia-ar), which is

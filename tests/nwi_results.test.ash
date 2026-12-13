@@ -53,6 +53,7 @@ string SECOND = "19990102213000";
 // cannot drift from the format the game actually uses.
 void plant(string id, string [int] players, item [string] picks, item [int] shelf) {
 	set_property("nwiGameId", id);
+	set_property("nwiMode", "nwi");
 	set_property("nwiPhase", "signups");
 	nwiIndexGame(id);
 	nwiWrite("phase", "signups");
@@ -90,6 +91,10 @@ void main() {
 
 	string wasGame = get_property("nwiGameId");
 	string wasPhase = get_property("nwiPhase");
+	// WHICH GAME THIS IS, pinned for the reason nwi_game.test.ash gives:
+	// a host whose own nwiMode is `ewi` would otherwise have this file open
+	// its games as the other game and read every pick by the wrong rule.
+	string wasMode = get_property("nwiMode");
 	string wasNicks = get_property("nwiNicknames");
 	// Read before anything is appended, and written back at the end.
 	buffer wasIndex = file_to_buffer("data/nwi_games.txt");
@@ -222,6 +227,7 @@ void main() {
 
 	set_property("nwiNicknames", wasNicks);
 	set_property("nwiGameId", wasGame);
+	set_property("nwiMode", wasMode);
 	set_property("nwiPhase", wasPhase);
 	buffer_to_file(wasIndex, "data/nwi_games.txt");
 

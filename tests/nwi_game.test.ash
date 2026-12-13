@@ -98,6 +98,7 @@ void main() {
 	}
 
 	string wasDry = get_property("nwiDryRun");
+	string wasMode = get_property("nwiMode");
 	string wasPhase = get_property("nwiPhase");
 	string wasGame = get_property("nwiGameId");
 
@@ -125,6 +126,13 @@ void main() {
 	set_property("nwiPlayIn", "talkie");
 
 	set_property("nwiDryRun", "true");
+	// AND WHICH GAME THIS IS, pinned like every other preference above and for
+	// their reason: a host's own setting must not decide what a test means.
+	// This one is newer than the rest and bit immediately -- a live install
+	// with nwiMode = ewi opened this test's game as Everybody Wins It, so
+	// every pick below was read as a ranked list and fourteen checks failed
+	// with nothing wrong in the code they were about. Measured 2026-12-13.
+	set_property("nwiMode", "nwi");
 	set_property("nwiPhase", "idle");
 	set_property("nwiGameId", "");
 
@@ -811,6 +819,7 @@ void main() {
 	set_property("nwiAnnounceEvery", wasEvery);
 	set_property("nwiNicknames", wasNicks);
 	set_property("nwiDryRun", wasDry);
+	set_property("nwiMode", wasMode);
 	set_property("nwiPhase", wasPhase);
 	set_property("nwiGameId", wasGame);
 
