@@ -689,6 +689,55 @@ boolean nwiHasList(string player) {
 	return (lists contains key) && count(nwiListItems(lists[key])) > 0;
 }
 
+// WHETHER ANYTHING OF THEIRS IS STANDING AS THEIR LIST, read or not -- the
+// question the held window has to ask, where nwiHasList() is the question
+// every other window asks.
+//
+// THE DIFFERENCE IS THE ONE THAT COST A RANKING. Before the case is stocked
+// there is nothing to match against, so a list is kept with no ids and
+// nwiHasList() is false of it -- which let the next thing the player said
+// overwrite it. "cocoa of youth, Hodgman's blanket, pail" and then "how long
+// till it's up?" left the question standing as their list, and when the shelf
+// arrived they were refused for asking it. COwliCK, 2026-12-13: the first one
+// held is the one kept; somebody who really has changed their mind resends
+// once the shelf is up, which is the window where a replacement is answered.
+boolean nwiHasListSaid(string player) {
+	nwi_list [string] lists = nwiLists();
+	string key = player.to_lower_case();
+	return (lists contains key) && lists[key].said != "";
+}
+// --- Reading a list back ---------------------------------------------------------
+
+// A STORED LIST AS THE PLAYER READS IT: the prize names, in rank order,
+// comma-joined.
+//
+// ONE RENDERER, because there are now four places that need these words --
+// the echo when a list is taken, the sentence that says an old list still
+// stands, the roster column and `nwi status` -- and a list said back in two
+// different orders is worse than a list not said back at all.
+//
+// nwiPrizeNameOf(), NOT nwiItemName(): a prize newer than the KoLmafia doing
+// the reading is $item[none], whose name is the word "none", and a player
+// told their first choice is "none" has been told they are getting nothing.
+// See nwiPrizeNameOf() in nwi_game.ash for the day that happened.
+string nwiEwiListNames(nwi_list list) {
+	string out = "";
+	foreach i, id in nwiListItems(list) {
+		if (out != "") out = out + ", ";
+		out = out + nwiPrizeNameOf(id);
+	}
+	return out;
+}
+
+// The same, for a player who may have no list at all -- "" when they have
+// nothing, which is what every caller wants to test anyway.
+string nwiEwiListNamesOf(string [string] rows, string player) {
+	nwi_list [string] lists = nwiLists(rows);
+	string key = player.to_lower_case();
+	if (!(lists contains key)) return "";
+	return nwiEwiListNames(lists[key]);
+}
+
 // --- Has this player chosen? ------------------------------------------------
 //
 // THE ONE QUESTION BOTH GAMES ASK, in the one place both games can be asked

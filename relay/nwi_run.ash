@@ -861,7 +861,9 @@ nwi_move nwiAddPlayer(string typed) {
 	// open" -- true of a late joiner and not of this.
 	string line = "";
 	if (stage == "picks") {
-		line = nwiFill(nwiSayAddedLate(), "shelf", nwiShelfName());
+		// WHICH GAME IT IS, for the reason nwiSayEwiAddedLate() gives.
+		line = nwiFill(nwiEwi() ? nwiSayEwiAddedLate() : nwiSayAddedLate(),
+			"shelf", nwiShelfName());
 	} else {
 		line = nwiFill(nwiNickOffer(name) ? nwiSayAddedNick() : nwiSayAdded(),
 			"channel", nwiChannelSaid());
@@ -1434,6 +1436,26 @@ nwi_move nwiCompleteStep() {
 // WHY A GAME MIGHT NOT BE READY FOR ITS ROUNDS. One function because three
 // moves ask it and a rule written three times is a rule that will be true in
 // two places.
+// WHETHER A PRIZE IS STILL THERE TO GIVE, asked by both moves that can write
+// a `won:` row.
+//
+// A WIN CANNOT BE UNDONE -- there is no move that clears one, and the row
+// takes its player out of the game AND its prize out of the leftovers, so one
+// bad award costs both. The two ways to make one were a prize the host had
+// taken back out of the Display Case (nwiEwiChoices is built from the lists
+// and never looked at the shelf) and, in the final round, any id at all:
+// nwiEwiContenders returns everybody still playing for any unwon id, so
+// `nwi award 1` wrote a win for a seal-clubbing club and then failed to send
+// it. nwiSendPrizeOwed refuses honestly in both cases, but by then the record
+// says somebody won something they are never getting.
+string nwiEwiNotOnShelf(string [string] rows, int what) {
+	nwi_prize [item] shelf = nwiShelf(rows);
+	item which = what.to_item();
+	if (shelf contains which) return "";
+	return nwiPrizeNameOf(what) + " is not on the shelf"
+		+ " -- read the shelf again if you have just put it back";
+}
+
 string nwiEwiNotReady(string [string] rows) {
 	if (!nwiEwi(rows)) return "this is a Nobody Wants It game";
 	if (nwiPhase() != "prizes") return "the rounds run once the picks are closed";
@@ -1464,11 +1486,6 @@ nwi_move nwiEwiBeginRound() {
 		out.why = "round " + nwiEwiRound(rows) + " still has prizes to give out";
 		return out;
 	}
-	string [int] missing = nwiMissing(rows);
-	if (count(missing) > 0) {
-		out.why = "still to send a list: " + nwiJoinNames(nwiShownAll(missing));
-		return out;
-	}
 	int next = nwiEwiNextRound(rows);
 	if (next == 0) {
 		out.why = "every list is used up -- the final round is what is left";
@@ -1495,6 +1512,16 @@ nwi_move nwiEwiBeginRound() {
 	out.ok = true;
 	out.note = "round " + next + ": " + sole + " to announce, " + rolls
 		+ " to roll for";
+	// WHO IS SITTING THIS GAME OUT, said every time a round opens rather than
+	// once at the close. COwliCK, 2026-12-13: a player who never sent a
+	// readable list is skipped rather than holding the rounds up -- so the
+	// only thing left to do about them is make sure the host cannot miss
+	// them, since nothing else in the game will mention them again.
+	string [int] missing = nwiMissing(rows);
+	if (count(missing) > 0) {
+		out.note = out.note + " (no list, sitting out: "
+			+ nwiJoinNames(nwiShownAll(missing)) + ")";
+	}
 	return out;
 }
 
@@ -1510,6 +1537,8 @@ nwi_move nwiEwiAward(string arg) {
 		return out;
 	}
 	int what = arg.to_int();
+	out.why = nwiEwiNotOnShelf(rows, what);
+	if (out.why != "") return out;
 	string [int] contenders = nwiEwiContenders(rows, what);
 	if (count(contenders) != 1) {
 		out.why = count(contenders) == 0
@@ -1558,6 +1587,8 @@ nwi_move nwiEwiRollFor(string arg) {
 		return out;
 	}
 	int what = arg.to_int();
+	out.why = nwiEwiNotOnShelf(rows, what);
+	if (out.why != "") return out;
 	string [int] contenders = nwiEwiContenders(rows, what);
 	if (count(contenders) < 2) {
 		out.why = count(contenders) == 0
@@ -1583,7 +1614,15 @@ nwi_move nwiEwiRollFor(string arg) {
 		"names", nwiJoinNumbered(shown)),
 		"item", nwiPrizeNameOf(what)),
 		"n", count(contenders).to_string());
-	nwiMoveSaid(out, nwiSayIn(nwiHomeChannel(), line));
+	// PARKED, like the award and the reveal either side of it, and this is
+	// the line that needs it most: the roll row is already in the record, so
+	// a response lost here (a reload at that instant, any browser-side
+	// failure) leaves the pause running and the reveal firing a minute later
+	// -- and the room reads "Rolling 1d3 gives 2. Dowel wins the pottery hat"
+	// having never been told that Dowel was number 2. It is the one line in
+	// this script whose NEXT line is meaningless without it, and nothing can
+	// re-announce it: every other move is refused while a roll is pending.
+	nwiMoveParked(out, nwiSayIn(nwiHomeChannel(), line));
 	out.ok = true;
 	out.note = count(contenders) + " in the hat for " + nwiPrizeNameOf(what)
 		+ " -- rolling in " + nwiRollPauseSeconds() + "s";
@@ -1696,7 +1735,17 @@ nwi_move nwiEwiFinalRound() {
 		return out;
 	}
 	if (count(nwiEwiPlaying(rows)) == 0) {
-		out.why = "everybody has won something already";
+		// WHICH OF THE TWO IT IS, because they are opposite ends of an
+		// evening and the same count. Nobody left to put in the hat means
+		// everybody won -- unless nobody ever sent a list, in which case
+		// nothing has happened at all and saying "everybody has won
+		// something" to a host staring at a full Display Case is the least
+		// helpful true-sounding sentence available.
+		if (count(nwiEwiWon(rows)) == 0) {
+			out.why = "nobody in this game sent a readable list";
+		} else {
+			out.why = "everybody has won something already";
+		}
 		return out;
 	}
 	nwiWrite("final", "true");

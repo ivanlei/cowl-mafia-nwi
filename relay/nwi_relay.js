@@ -165,15 +165,34 @@
 			],
 			out: { to: 'tally', label: 'Close the lists' }
 		},
+		// AND IT ASKS, in both, which the other game's `prizes` does not need
+		// to. There the winners have been read out and mailed before this
+		// stage is reached, so Finish is genuinely the last step; here
+		// `prizes` IS the game -- every round, every roll, every reveal --
+		// and for most of it this is the only button in the moves row. There
+		// is no way back: nwiCanAdvance permits the next stage or `idle`, the
+		// round buttons and prize rows are drawn in `prizes` alone, and
+		// nwiSendOne refuses outside it. One stray press over somebody's
+		// shoulder ends a stocked giveaway with nothing given out.
 		tally: {
 			title: 'The rounds',
 			moves: [],
-			out: { to: 'finish', label: 'Finish the game' }
+			out: {
+				to: 'finish',
+				label: 'Finish the game',
+				confirm: 'End the game now? The rounds have not started, and'
+					+ ' nothing can be given out afterwards.'
+			}
 		},
 		prizes: {
 			title: 'The rounds',
 			moves: [],
-			out: { to: 'finish', label: 'Finish the game' }
+			out: {
+				to: 'finish',
+				label: 'Finish the game',
+				confirm: 'End the game now? Anybody still empty-handed stays'
+					+ ' that way, and no more prizes can be sent.'
+			}
 		}
 	};
 
@@ -641,6 +660,13 @@
 			return;
 		}
 		if (e.final) return;              // the final round has only its prizes
+		// THIS ROUND FIRST. `nextRound` is the first round after this one with
+		// anything in it, which is true from the moment this one opens -- so
+		// keying the button on it alone drew "Begin round N+1" all the way
+		// through round N, over the prize rows that were the real next step,
+		// and the server refused every press of it. `roundLive` is the thing
+		// this choice is actually about, and the server now says it.
+		if (e.roundLive) return;
 		if (e.nextRound) {
 			into.appendChild(button('Begin round ' + e.nextRound, function () {
 				move('ewiround');
@@ -716,6 +742,14 @@
 					+ countWord(s.signupMinutes || 30, 'minute')));
 			}
 			into.appendChild(button(out.label, function () {
+				// A WAY OUT CAN ASK TOO, and until this line it could not:
+				// `confirm` was honoured for stage.moves only, so a confirm
+				// written on an `out` was read by nobody and the button went
+				// straight through. That was survivable while every way out
+				// was the next step in a game that was nearly over, and
+				// stopped being survivable when Everybody Wins It made
+				// `prizes` the whole game -- see EWI_STAGES.
+				if (out.confirm && !window.confirm(out.confirm)) return;
 				move(out.to);
 			}, 'nwi-next'));
 		}
@@ -1439,18 +1473,34 @@
 			tr.appendChild(el('td', 'nwi-quiet', w.how === 'roll'
 				? 'won a roll' + (w.round ? ' in round ' + w.round : '')
 				: (w.round ? 'only one in round ' + w.round : 'the last one left')));
+			// THE SAME FOUR-WAY READ AS drawWinners(), off the same row.
+			// `sent` is the winner's whole `sent:` row, not a tick: its first
+			// field is the state and sentWhy() pulls the reason a kmail was
+			// refused out of the last one. A host whose send failed gets that
+			// reason under the row, where it stays, rather than only in the
+			// Results box that the next poll replaces.
 			var act = el('td', 'nwi-send');
-			if (w.sent) {
-				act.appendChild(el('span', 'nwi-quiet', 'sent'));
+			if (w.sent && w.sent.indexOf('ok') === 0) {
+				act.appendChild(el('span', 'nwi-quiet', 'sent' + sentMany(w.sent)));
+			} else if (w.sent && w.sent.indexOf('dry') === 0) {
+				act.appendChild(el('span', 'nwi-quiet', 'dry run' + sentMany(w.sent)));
 			} else if (s.phase === 'prizes') {
 				act.appendChild(button('Send', function () {
 					move('send', w.name);
 				}));
 			} else {
-				act.appendChild(el('span', 'nwi-quiet', 'not sent'));
+				act.appendChild(el('span', 'nwi-quiet', w.sent ? 'not sent' : '—'));
 			}
 			tr.appendChild(act);
 			table.appendChild(tr);
+			var why = sentWhy(w.sent);
+			if (why) {
+				var wr = el('tr', '');
+				var wc = el('td', 'nwi-why', why);
+				wc.colSpan = 4;
+				wr.appendChild(wc);
+				table.appendChild(wr);
+			}
 		});
 		body.appendChild(table);
 	}

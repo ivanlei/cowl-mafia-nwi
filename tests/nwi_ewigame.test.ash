@@ -182,9 +182,9 @@ void main() {
 	// them so the host can read what they meant.
 	nwiChat("nwiPlayerCrate", "seal tooth, cocoa of youth", "");
 	check("one unreadable entry takes nothing", listed("nwiPlayerCrate"), "(held)");
-	nwiChat("nwiPlayerCrate", "cocoa of youth, Tales from the Fireside", "");
+	nwiChat("nwiPlayerCrate", "cocoa of youth", "");
 	check("and the list they send next reads", listed("nwiPlayerCrate"),
-		"cocoa of youth, Tales from the Fireside");
+		"cocoa of youth");
 
 	// A REFUSED LIST MUST NOT COST THEM THE ONE THAT READ, which is the rule
 	// that matters most here: people talk in the pick window.
@@ -197,7 +197,9 @@ void main() {
 	nwiChat("nwiPlayerTrowel", "Tales from the Fireside", "");
 	check("a second list replaces the first", listed("nwiPlayerTrowel"),
 		"Tales from the Fireside");
-	nwiChat("nwiPlayerTrowel", "cocoa of youth, earthenware muffin tin", "");
+	nwiChat("nwiPlayerTrowel", "cocoa of youth", "");
+	check("and one entry is a whole list", listed("nwiPlayerTrowel"),
+		"cocoa of youth");
 
 	// DUPLICATES GO QUIETLY, and the echo is the cleaned list.
 	nwiChat("NWIplAyerGrommet",
@@ -205,28 +207,54 @@ void main() {
 	check("a repeat is dropped", listed("NWIplAyerGrommet"),
 		"peace turkey outline, cocoa of youth");
 
-	// --- A round will not open on an incomplete room -----------------------------------
+	// --- The player who never sent a list ------------------------------------------
+	//
+	// COwliCK, 2026-12-13: they sit the game out. The rounds run without
+	// them, they are in nobody's claimants and nobody's hat, and they are not
+	// counted against the shelf.
+	//
+	// THIS IS WHERE THE GAME USED TO DIE. The round was refused while anybody
+	// had no list, and in `prizes` there is no way to empty that list: the
+	// player cannot send one (nwiChat returns in this stage), cannot be
+	// removed (nwiRemovePlayer stops at the picks -- checked below, since it
+	// is what the console's own button calls), cannot be kicked, and the
+	// final round refuses too. The only buttons left were Finish and Abandon.
 
 	check("the picks close into the prizes stage", nwiTallyUp().ok, true);
 	check("and not the tally", nwiPhase(), "prizes");
 
-	nwi_move early = nwiEwiBeginRound();
-	check("a round is refused while somebody has no list", early.ok, false);
-	check("and it names them",
-		early.why.contains_text("nwiPlayerLadle"), true);
+	check("somebody is still listless", count(nwiMissing()), 1);
+	// nwiRemovePlayer(), NOT nwiRemove(): the first is the move behind the
+	// console's Remove tick and `nwi remove`, the second is the record writer
+	// underneath it. An earlier version of this test called the writer and so
+	// pinned a remedy the host does not have.
+	check("and the host cannot take them off this late",
+		nwiRemovePlayer("nwiPlayerLadle").ok, false);
+	check("nor say anything on their behalf",
+		listed("nwiPlayerLadle"), "(nothing)");
 
-	// A LIST AFTER THE PICKS CLOSE IS TALKING, not a list -- nwiChat() returns
-	// in `prizes` -- so the straggler is taken off instead, which is the
-	// host's other answer.
-	nwiRemove("nwiPlayerLadle");
-	check("taking them off clears the way", nwiEwiBeginRound().ok, true);
+	nwi_move opening = nwiEwiBeginRound();
+	check("the round opens anyway", opening.ok, true);
+	check("and the note says who is sitting out",
+		opening.note.contains_text("nwiPlayerLadle"), true);
 	check("the game is in round one", nwiEwiRound(nwiRead()), 1);
+	check("and they are not playing",
+		(nwiEwiPlaying(nwiRead()) contains "nwiplayerladle"), false);
 
 	// --- Round one: one sole winner, one roll --------------------------------------------
 	//
-	// Basket and Crate both lead with the cocoa, Grommet alone leads with the
-	// turkey, Trowel leads with the cocoa too -- so the turkey is announced
-	// and the cocoa is a roll between three.
+	// Basket, Trowel and Crate all lead with the cocoa and Grommet alone leads
+	// with the turkey, so the turkey is announced and the cocoa is a roll
+	// between three.
+	//
+	// AND THE FINAL ROUND IS REACHED WHATEVER THE DIE SAYS, which is the
+	// point of Trowel's and Crate's lists being one entry deep: two of those
+	// three lose the cocoa, at least one of the losers has no second choice,
+	// and a player with no choices left and nothing in hand is exactly what
+	// the final round is for. An earlier fixture gave everybody two entries,
+	// and the game resolved in two rounds every time -- so the final round's
+	// four checks never ran, and the file's own header claimed to cover the
+	// case "most likely to be wrong" while skipping it.
 
 	int COCOA = $item[cocoa of youth].to_int();
 	int TURKEY = $item[peace turkey outline].to_int();
@@ -343,6 +371,13 @@ void main() {
 		}
 	}
 
+	// NOT `if`, ANY MORE. With two of the three cocoa contenders holding a
+	// one-entry list, somebody always reaches here with nothing -- so this is
+	// a check that the final round is REACHED as well as that it works. The
+	// `if` was how four checks sat in this file for a day without ever
+	// running.
+	check("somebody is still empty-handed",
+		count(nwiEwiPlaying(nwiRead())) > 0, true);
 	if (count(nwiEwiPlaying(nwiRead())) > 0) {
 		check("the final round opens", nwiEwiFinalRound().ok, true);
 		check("and it knows itself", nwiEwiFinal(nwiRead()), true);
@@ -369,12 +404,15 @@ void main() {
 	// THE ONE CHECK THE WHOLE FILE IS FOR. Four players, five prizes, and
 	// nobody goes home with nothing.
 	check("the rounds ran without spinning", guard < 10, true);
-	check("everybody won something", count(nwiEwiPlaying(nwiRead())), 0);
+	check("everybody playing won something", count(nwiEwiPlaying(nwiRead())), 0);
 	check("four prizes went out", count(nwiEwiWon(nwiRead())), 4);
 	check("each of them to somebody different",
 		count(nwiEwiWonBy(nwiRead())), 4);
-	check("and one prize was never ranked by anybody still playing",
-		count(nwiEwiLeftovers(nwiRead())), 1);
+	check("one prize is left over", count(nwiEwiLeftovers(nwiRead())), 1);
+	// AND THE ONE WHO NEVER SENT A LIST GOT NOTHING, which is the cost of the
+	// rule and the reason the host is told their name every round.
+	check("the listless player won nothing", wonBy("nwiPlayerLadle"),
+		"(nothing)");
 
 	// --- What this game does not do -----------------------------------------------------
 	//

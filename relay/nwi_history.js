@@ -108,7 +108,12 @@
 	var H_OUT = {
 		won: 'won',
 		nobody: 'nobody',
-		unwanted: 'unwanted'
+		unwanted: 'unwanted',
+		// EVERYBODY WINS IT'S FOURTH, and a word rather than a relabelling at
+		// the one call site that happens to know the mode: hPrizeRow() has no
+		// game to switch on, so the token has to carry it. Nobody turned
+		// these down -- see nwi_history.ash.
+		leftover: 'left over'
 	};
 
 	function hCount(g, which) {
@@ -207,7 +212,14 @@
 			};
 			who.appendChild(btn);
 		} else {
-			who.appendChild(el('span', 'nwi-quiet', 'nobody picked it'));
+			// WHAT NOBODY HAVING IT MEANS DEPENDS ON THE GAME. In Nobody
+			// Wants It an empty `who` means exactly what it says. In
+			// Everybody Wins It it means only that no round reached this
+			// prize -- players may well have ranked it -- so the flat
+			// statement was false on rows the summary above already called
+			// "left over".
+			who.appendChild(el('span', 'nwi-quiet',
+				p.outcome === 'leftover' ? 'not reached' : 'nobody picked it'));
 		}
 		tr.appendChild(who);
 		hPrizeOutcome(tr, p);
@@ -261,8 +273,14 @@
 				tags.appendChild(el('span', 'nwi-out-nobody', hCount(g, 'nobody') + ' nobody'));
 			}
 			tags.appendChild(document.createTextNode(' \u00b7 '));
+			// COUNTED BY THE TOKEN THE GAME ACTUALLY EMITS. This used to be
+			// one count and two labels; now a leftover carries its own
+			// outcome (so the rows inside agree with this line), and counting
+			// `unwanted` in an Everybody Wins It game would always say 0.
 			tags.appendChild(el('span', 'nwi-out-unwanted',
-				hCount(g, 'unwanted') + (g.mode === 'ewi' ? ' left over' : ' unwanted')));
+				g.mode === 'ewi'
+					? hCount(g, 'leftover') + ' left over'
+					: hCount(g, 'unwanted') + ' unwanted'));
 			tr.appendChild(tags);
 			table.appendChild(tr);
 

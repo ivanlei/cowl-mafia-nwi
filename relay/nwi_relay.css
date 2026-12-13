@@ -629,6 +629,10 @@ button.nwi-quiet {
 .nwi-out-won { color: #274; font-weight: bold; }
 .nwi-out-nobody { color: #933; }
 .nwi-out-unwanted { color: #888; }
+/* Everybody Wins It's leftovers: the same grey as an unwanted prize, because
+   it is the same thing to the eye -- a prize nobody got -- and the word
+   beside it is what says which. Not a loss, so not the red. */
+.nwi-out-leftover { color: #888; }
 
 /* --- Finding one ------------------------------------------------------------ */
 .nwi-find { position: relative; margin: 0 0 8px; }

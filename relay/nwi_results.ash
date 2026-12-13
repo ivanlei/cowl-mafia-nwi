@@ -88,16 +88,26 @@ string [int] nwiResultLines(string id) {
 		string ewiHead = nwiWhen(id) + "  --  Everybody Wins It, "
 			+ nwiCount(playing, "player", "players") + ", "
 			+ count(won) + " won";
-		if (count(ewiShelf) > 0) {
-			ewiHead = ewiHead + ", " + (count(ewiShelf) - count(won))
-				+ " not given out";
+		// LEFTOVERS, NOT SHELF MINUS WON. A send takes the prize out of the
+		// Display Case (take_display, see nwiSendPrize), so a shelf read
+		// again mid-game comes back as a generation that is missing exactly
+		// the prizes already awarded -- and the subtraction then counts them
+		// twice and goes NEGATIVE. nwiEwiLeftovers() is shelf-minus-won by
+		// construction, equals the subtraction whenever the two agree, and is
+		// what `nwi status` and the history row already count, so all three
+		// stop disagreeing. The history code on this same branch handles the
+		// same re-read for the same reason; see "WON BUT NOT ON THE FINAL
+		// SHELF" in nwi_history.ash.
+		int ewiLeft = count(nwiEwiLeftovers(rows));
+		if (ewiLeft > 0) {
+			ewiHead = ewiHead + ", " + ewiLeft + " not given out";
 		}
 		out[count(out)] = ewiHead;
 		foreach what, win in won {
 			out[count(out)] = "    "
 				+ nwiPad(win.how == "roll" ? "a roll" : "won", 9)
 				+ nwiPad(nwiShown(nwiEwiNameOf(rows, win.player)), 16)
-				+ nwiItemName(what.to_item());
+				+ nwiPrizeNameOf(what);
 		}
 		// WHOEVER WON NOTHING, which in this game is the thing worth seeing:
 		// it is named for everybody winning, so a game that left somebody out

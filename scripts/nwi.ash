@@ -133,7 +133,7 @@ void nwiStatus() {
 		nwi_roll pending = nwiEwiPending(rows);
 		if (pending.what != 0) {
 			print("    rolling for " + nwiPrizeNameOf(pending.what) + " among "
-				+ nwiJoinNames(nwiShownAll(nwiRollPlayers(pending)))
+				+ nwiJoinNames(nwiEwiShownAll(rows, nwiRollPlayers(pending)))
 				+ " -- `nwi reveal` when the pause is up", "olive");
 		} else {
 			int [int] offering;
@@ -143,7 +143,7 @@ void nwiStatus() {
 				string [int] who = nwiEwiContenders(rows, id);
 				if (count(who) == 0) continue;
 				print("    " + id + "  " + nwiPrizeNameOf(id) + ": "
-					+ nwiJoinNames(nwiShownAll(who))
+					+ nwiJoinNames(nwiEwiShownAll(rows, who))
 					+ (count(who) == 1 ? "  (`nwi award " + id + "`)"
 						: "  (`nwi roll " + id + "`)"), "olive");
 			}

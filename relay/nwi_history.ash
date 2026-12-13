@@ -121,7 +121,13 @@ void nwiHistoryGame(buffer out, string id) {
 			boolean taken = won contains key;
 			nwiHistoryPrize(out, f, what, prize.count,
 				taken ? nwiEwiNameOf(rows, won[key].player) : "",
-				taken ? "won" : "unwanted",
+				// `leftover` AND NOT `unwanted`, which is this game's whole
+				// difference here: nobody turned these down. A prize four
+				// people had at rank two and nobody reached is left over, and
+				// the game's own summary row already says "N left over" --
+				// so the rows under it saying "unwanted" contradicted the
+				// line they were folded beneath.
+				taken ? "won" : "leftover",
 				taken ? nwiPrizeStateIn(rows, nwiEwiNameOf(rows, won[key].player)) : "");
 			f = false;
 		}

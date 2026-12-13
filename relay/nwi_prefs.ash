@@ -827,6 +827,19 @@ string nwiSayEwiTakenList() {
 	return nwiPref("nwiSayEwiTakenList", "Got it, in this order: <items>");
 }
 
+// SAID AFTER A REFUSAL, TO SOMEBODY WHO ALREADY HAD A LIST, and the whole of
+// why it exists is that every refusal above opens "so I haven't taken any of
+// it" -- true of the list just refused, and read by the player as true of the
+// one they sent an hour ago. The damaging shape is a player changing their
+// mind: they send a new ranking, one entry is past the typo budget, they read
+// "I haven't taken any of it", and the rounds then resolve against the
+// ranking they believe they replaced. So the refusal has to say what is
+// actually standing, by name.
+string nwiSayEwiListStands() {
+	return nwiPref("nwiSayEwiListStands",
+		"Your list is still the one you sent before: <items>.");
+}
+
 // THE ROUND, announced. <round> is the number.
 //
 // SAID ONLY WHEN THE ROUND HAS A SOLE WINNER IN IT. COwliCK, 2026-12-13: "if
@@ -910,6 +923,28 @@ string nwiSayEwiListRefusedNone() {
 		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
 		+ " it. Nothing on the shelf is close to that -- send <command> and"
 		+ " I'll mail you all <n>, then send your list again.");
+}
+
+// With the shelf command switched off -- see nwiSayPickNoneCloseOff().
+string nwiSayEwiListRefusedNoneOff() {
+	return nwiPref("nwiSayEwiListRefusedNoneOff",
+		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
+		+ " it. Nothing on the shelf is close to that -- there are <n> prizes"
+		+ " on it, so check that one and send the whole list again.");
+}
+
+// AN EXACT MULTI-HIT IS NOT A NEAR MISS, and until this it was told it was
+// one. The pick path has nwiSayPickSeveral() for exactly this -- "There are
+// <n> of those on the shelf" -- and the list path sent the same case through
+// the near-miss sentence, so a player who typed "burrito" against three
+// burritos read "The closest I have are ...". They are not close; they all
+// contain what was typed, and the remedy is a longer name rather than a
+// better guess. A host rewording one situation was rewording two.
+string nwiSayEwiListSeveral() {
+	return nwiPref("nwiSayEwiListSeveral",
+		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
+		+ " it. There are <n> of those on the shelf: <items>. Send the whole"
+		+ " list again with that one written out in full.");
 }
 
 // THE LAST ROUND, where what is left is rolled for by whoever is left. Nobody
@@ -1009,6 +1044,28 @@ string nwiSayAddedLate() {
 		+ " <shelf>, and PM me the name of an item right away");
 }
 
+// THE SAME TWO, FOR THE OTHER GAME, and they matter more than the wording
+// usually does. A late joiner told to "PM me the name of an item" sends one
+// item -- which nwiReadList() reads as a perfectly good ranked list of one,
+// so nothing refuses it and nothing warns the host. The player then has no
+// rank two: their one choice goes in round one, and if somebody else takes it
+// or they lose the roll they sit out every remaining round and get nothing
+// unless a final round happens. A player the host typed in by hand is in
+// exactly the same position.
+string nwiSayEwiConfirmedLate() {
+	return nwiPref("nwiSayEwiConfirmedLate",
+		"You're in -- you've got a spot somebody left open, so please be"
+		+ " quick! Make your way to my Display Case, find the shelf marked"
+		+ " <shelf>, and PM me your prizes in order of preference, separated"
+		+ " by commas, right away.");
+}
+string nwiSayEwiAddedLate() {
+	return nwiPref("nwiSayEwiAddedLate",
+		"You're in - make your way to my Display Case, find the shelf marked"
+		+ " <shelf>, and PM me your prizes in order of preference, separated"
+		+ " by commas, right away");
+}
+
 // <item> is how the script read the pick. Said back every time, so a wrong
 // match is caught by the player rather than by the tally.
 string nwiSayPickTaken() {
@@ -1070,6 +1127,19 @@ string nwiSayPickNearOne() {
 string nwiSayPickNoneClose() {
 	return nwiPref("nwiSayPickNoneClose",
 		"Nothing on it is close to that -- send <command> and I'll mail you the list of all <n>.");
+}
+
+// THE SAME, WITH THE SHELF COMMAND SWITCHED OFF. Both sentences above offer
+// <command> unconditionally, and with the tick clear that command is not a
+// command: nwiChat() lets the message fall through to be read as a pick or a
+// list entry. So a player who sent something unmatched was told to send
+// "!shelf", sent it, and had THAT refused as an item name -- told again to
+// send !shelf. A closed loop, in the host's own words, and the only way out
+// was for the player to guess. These say what is true when nobody can ask.
+string nwiSayPickNoneCloseOff() {
+	return nwiPref("nwiSayPickNoneCloseOff",
+		"Nothing on it is close to that -- there are <n> prizes on the shelf,"
+		+ " so have another look and send the name as it is written there.");
 }
 
 // --- Asking what the prizes are -----------------------------------------------

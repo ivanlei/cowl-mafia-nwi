@@ -175,6 +175,16 @@ void nwiStateJson(buffer out) {
 		out.append(",\"ewi\":{");
 		out.append("\"round\":" + nwiEwiRound(rows));
 		out.append(",\"nextRound\":" + nwiEwiNextRound(rows));
+		// WHETHER THIS ROUND IS STILL BEING GIVEN OUT, which the page cannot
+		// work out from nextRound: that is the first round AFTER this one
+		// with anything in it, and it says nothing about whether this one is
+		// finished. Without this the console drew "Begin round N+1" for the
+		// whole of round N, directly above the per-prize rows that were the
+		// actual next step, and every press of it answered "round N still has
+		// prizes to give out" -- the one failure this file's own header
+		// promises not to ship.
+		out.append(",\"roundLive\":"
+			+ (nwiEwiRoundLive(rows) ? "true" : "false"));
 		out.append(",\"final\":" + (nwiEwiFinal(rows) ? "true" : "false"));
 		out.append(",\"playing\":" + count(playing));
 		out.append(",\"leftovers\":" + count(nwiEwiLeftovers(rows)));
@@ -239,7 +249,16 @@ void nwiStateJson(buffer out) {
 			out.append(",\"shown\":" + nwiQuote(nwiShown(name)));
 			out.append(",\"round\":" + won.round);
 			out.append(",\"how\":" + nwiQuote(won.how));
-			out.append(",\"sent\":" + (nwiPrizeSent(name) ? "true" : "false"));
+			// THE WHOLE ROW, as the other game's winners carry it, and for
+			// the reason given beside those: the row's first field is the
+			// state and the last is the reason a kmail was refused. A
+			// boolean here threw all of that away -- a send refused because
+			// the host had taken the item back out of the Display Case, which
+			// is the commonest failure of a prize night, showed as a bare
+			// Send button and a red line in the Results box that the next
+			// three-second poll ate. A dry run read "not sent" for every
+			// winner, and a stack of thirty read "sent".
+			out.append(",\"sent\":" + nwiQuote(nwiPrizeStateIn(rows, name)));
 			out.append("}");
 		}
 		out.append("]");
@@ -268,11 +287,12 @@ void nwiStateJson(buffer out) {
 			if (lists contains key) {
 				nwi_list list = lists[key];
 				int [int] ids = nwiListItems(list);
-				string named = "";
-				foreach i, id in ids {
-					if (named != "") named = named + ", ";
-					named = named + nwiItemName(id.to_item());
-				}
+				// THE SHARED RENDERER, so the column, the echo and the
+				// sentence that says an old list still stands cannot read
+				// a ranking back in three different ways -- and so this
+				// one says "item #12404" rather than "none" for a prize
+				// newer than the KoLmafia reading it.
+				string named = nwiEwiListNames(list);
 				out.append(",\"held\":" + (count(ids) == 0 ? "true" : "false"));
 				out.append(",\"pick\":" + nwiQuote(count(ids) == 0
 					? list.said : named));

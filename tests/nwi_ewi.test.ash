@@ -145,6 +145,49 @@ check("and so is the kicked one", (nwiEwiPlaying(two) contains "dowel"), false);
 check("one name on the tooth at rank two", count(nwiEwiContenders(two, TOOTH)), 1);
 check("and it is the one still playing", nwiEwiContenders(two, TOOTH)[0], "tenon");
 
+// --- AND SOMEBODY WHO NEVER SENT A LIST ------------------------------------------
+//
+// COwliCK, 2026-12-13: they sit the game out. Not an error, not a refusal and
+// not a round that will not open -- which is what it was until a review found
+// that one such player ended the game: every round was refused while anybody
+// was missing, and in the stage where the rounds run there is no way to
+// empty that list, so a stocked Display Case went home with the host.
+//
+// IT IS A SILENT NOTHING for the player, and that is the trade: the rounds
+// run, and the host is told their name every time one opens.
+
+string [string] mute;
+mute["mode"] = "ewi";
+mute["round"] = "1";
+stock(mute, "1,2,3");
+seat(mute, "Spile");
+seat(mute, "Quiet");
+ranks(mute, "Spile", "1,2");
+
+check("the one with a list is playing", count(nwiEwiPlaying(mute)), 1);
+check("and the silent one is not",
+	(nwiEwiPlaying(mute) contains "quiet"), false);
+// NOT COUNTED AGAINST THE SHELF EITHER, or a room of fifty with three people
+// who never answered would read as short of prizes for ever.
+check("they are not counted against the shelf",
+	nwiEwiEnoughPrizes(mute), true);
+// AND NOT IN THE FINAL ROUND'S HAT. This is the one that would hurt: a player
+// who never sent a list cannot be handed a prize ahead of somebody who did.
+string [string] muteFinal = mute;
+muteFinal["final"] = "true";
+muteFinal["round"] = "0";
+check("nor in the final round's hat",
+	count(nwiEwiContenders(muteFinal, TOOTH)), 1);
+check("which holds only the player who sent one",
+	nwiEwiContenders(muteFinal, TOOTH)[0], "spile");
+
+// A LIST ROW WITH NO IDS IS NOT A LIST, which is the shape a held message and
+// a refused one both leave behind.
+string [string] held = mute;
+held["list:quiet"] = "" + NWI_SEP + "cocoa of yoof" + NWI_SEP + "0" + NWI_SEP + "held";
+check("a held list does not make them a player",
+	(nwiEwiPlaying(held) contains "quiet"), false);
+
 // --- The skip rule --------------------------------------------------------------
 //
 // COwliCK, 2026-12-13: a rank-N choice that was already given out in an
@@ -235,6 +278,12 @@ short["final"] = "true";
 stock(short, "1");
 seat(short, "Spile");
 seat(short, "Tenon");
+// BOTH OF THEM HAVE A LIST, and they have to: a seat alone stopped counting
+// as a player when somebody who never sent a list became somebody who sits
+// the game out. Without these two lines this check reads "enough prizes" for
+// two players and one prize, which is the opposite of what it is here to say.
+ranks(short, "Spile", "1");
+ranks(short, "Tenon", "1");
 check("and not enough when there are not", nwiEwiEnoughPrizes(short), false);
 
 // --- A roll in the air ------------------------------------------------------------

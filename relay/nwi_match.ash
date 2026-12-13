@@ -383,7 +383,12 @@ string nwiPickRefusal(nwi_match got, int onShelf) {
 	}
 	string near = nwiNearText(got.near);
 	if (near == "") {
-		near = nwiFill(nwiSayPickNoneClose(), "command", nwiShelfCommand());
+		// The same off-switch test the list path makes, for its reason.
+		if (nwiShelfCommandOn()) {
+			near = nwiFill(nwiSayPickNoneClose(), "command", nwiShelfCommand());
+		} else {
+			near = nwiSayPickNoneCloseOff();
+		}
 		near = nwiFill(near, "n", onShelf.to_string());
 	}
 	return nwiFill(nwiSayPickUnmatched(), "near", near);
@@ -403,20 +408,29 @@ string nwiPickRefusal(nwi_match got, int onShelf) {
 // way off the same nwi_match; only the words differ, and they differ because
 // the remedy does -- there, send one name; here, send the list again.
 string nwiListRefusal(nwi_match got, int onShelf, string words) {
-	// if/else and not a ternary: ASH's conditional operator is for values, and
-	// these are maps.
-	string [int] shown;
-	if (count(got.several) > 1) shown = got.several;
-	else shown = got.near;
 	string line;
-	if (count(shown) == 0) {
-		line = nwiFill(nwiSayEwiListRefusedNone(), "command", nwiShelfCommand());
+	if (count(got.several) > 1) {
+		// SEVERAL EXACT HITS, which the pick path has always answered with a
+		// sentence of its own and this used to fold into the near-miss one.
+		line = nwiFill(nwiSayEwiListSeveral(), "items", nwiOrList(got.several));
+		line = nwiFill(line, "n", count(got.several).to_string());
+		return nwiFill(line, "words", words);
+	}
+	if (count(got.near) == 0) {
+		// AND ONLY OFFER THE COMMAND IF IT IS ONE. See
+		// nwiSayPickNoneCloseOff() for the loop this closes.
+		if (nwiShelfCommandOn()) {
+			line = nwiFill(nwiSayEwiListRefusedNone(), "command",
+				nwiShelfCommand());
+		} else {
+			line = nwiSayEwiListRefusedNoneOff();
+		}
 		line = nwiFill(line, "n", onShelf.to_string());
 	} else {
-		line = count(shown) == 1
+		line = count(got.near) == 1
 			? nwiSayEwiListRefusedOne()
 			: nwiSayEwiListRefused();
-		line = nwiFill(line, "items", nwiOrList(shown));
+		line = nwiFill(line, "items", nwiOrList(got.near));
 	}
 	return nwiFill(line, "words", words);
 }

@@ -171,9 +171,28 @@ string [int] nwiRollPlayers(nwi_roll roll) {
 boolean [string] nwiEwiPlaying(string [string] rows) {
 	boolean [string] out;
 	int [string] won = nwiEwiWonBy(rows);
+	nwi_list [string] lists = nwiLists(rows);
 	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
 		if (won contains key) continue;
+		// AND A LIST, which is the one thing a player can be in this game
+		// without. COwliCK, 2026-12-13: somebody who never sent a readable
+		// list sits the game out rather than holding it up.
+		//
+		// IT IS A SILENT NOTHING, and that is the choice: they are not in a
+		// round's claimants, not in the final round's hat, and not counted
+		// against the shelf by nwiEwiEnoughPrizes -- so a room of fifty with
+		// three people who never answered still plays. The host is told who
+		// they are every time a round opens (see nwiEwiBeginRound) and the
+		// roster shows an empty list column beside their name, which is as
+		// loud as this gets without refusing to start.
+		//
+		// BEFORE THIS, a single listless player ended the game: every round
+		// was refused while nwiMissing() was non-empty, and in `prizes` they
+		// could not send a list, be removed, be kicked, or be waited out.
+		// The only buttons left were Finish and Abandon, over a stocked case.
+		if (!(lists contains key)) continue;
+		if (count(nwiListItems(lists[key])) == 0) continue;
 		out[key] = true;
 	}
 	return out;
@@ -250,6 +269,15 @@ int nwiEwiDeepest(string [string] rows) {
 int nwiEwiNextRound(string [string] rows) {
 	int deepest = nwiEwiDeepest(rows);
 	int at = nwiEwiRound(rows);
+	// AND NOT BACKWARDS. `deepest` counts only the players still playing, so
+	// it shrinks as winners leave, while `at` only grows -- and ASH's
+	// `for … from … to` counts DOWN when the second bound is the smaller,
+	// without a word about it. The descent asks whether a round BELOW this
+	// one is live and would hand the answer back as "the next round", which
+	// nwiEwiBeginRound() would then write into `round` and announce. Every
+	// descent reachable today happens to find nothing, so this guard fixes
+	// no symptom; it stops the trap from being one state change away.
+	if (deepest <= at) return 0;
 	for r from at + 1 to deepest {
 		if (count(nwiEwiChoices(rows, r)) > 0) return r;
 	}
@@ -300,6 +328,18 @@ boolean nwiEwiEnoughPrizes(string [string] rows) {
 string nwiEwiNameOf(string [string] rows, string key) {
 	nwi_player [string] all = nwiPlayers(rows);
 	return (all contains key) ? all[key].name : key;
+}
+
+// THE SAME, FOR A COLLECTION OF KEYS, which is what every one of this game's
+// own maps holds. nwiShownAll() takes NAMES -- nwiShown() hands back whatever
+// it was given when the player has no nickname, so a key passed to it comes
+// out lower-cased and a channel line and a console row that agree with each
+// other both disagree with `nwi status`. Going through nwiEwiNameOf() first
+// is the whole of the fix.
+string [int] nwiEwiShownAll(string [string] rows, string [int] keys) {
+	string [int] out;
+	foreach i, key in keys out[i] = nwiShown(nwiEwiNameOf(rows, key));
+	return out;
 }
 
 // WHO IS IN FOR THIS PRIZE, RIGHT NOW, which is two different questions

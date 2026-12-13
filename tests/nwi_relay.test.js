@@ -591,8 +591,6 @@ check('nothing but digits and separators comes out',
 	/^[a-z]+(\|\d+,\d+)*$/.test(
 		nwi.extraRow('mystery', [{ id: 42, many: 11 }])), true);
 
-if (bad === 0) console.log('nwi relay: all checks passed');
-else { console.log(`${bad} check(s) failed`); process.exit(1); }
 
 // --- Everybody Wins It's own stages ------------------------------------------
 //
@@ -645,6 +643,26 @@ check('five round moves', nwi.EWI_MOVES.length, 5);
 check('and the server answers every one',
 	nwi.EWI_MOVES.filter((m) => dispatched.indexOf(m) === -1), []);
 
+// AND THE NAMES THE BUTTONS ACTUALLY SEND, read out of the source the way the
+// copy prefixes above are.
+//
+// WITHOUT THIS THE CHECK ABOVE PINS NOTHING. EWI_MOVES is referenced by its
+// own declaration, the exports line and this file -- nowhere else. What the
+// buttons send is five string literals at five call sites, so a typo in any
+// of them is a button that answers "unknown move" and nothing else, which is
+// exactly the failure the list was written to prevent, and the list would
+// still have agreed with the server perfectly. REMOVABLE and ANNOUNCEABLE are
+// different in kind: canRemove() and canAnnounce() read those, so pinning
+// them pins behaviour.
+const sent = (source.match(/move\('(ewi[a-z]+)'/g) || [])
+	.map((m) => m.replace(/^move\('|'$/g, ''));
+check('every move name the page sends is one of them',
+	sent.filter((m) => nwi.EWI_MOVES.indexOf(m) === -1), []);
+check('and the server answers each of those too',
+	sent.filter((m) => dispatched.indexOf(m) === -1), []);
+check('and every one of them is sent from somewhere',
+	nwi.EWI_MOVES.filter((m) => sent.indexOf(m) === -1), []);
+
 // AND NOTHING THE STAGE TABLE OFFERS IS UNANSWERED EITHER, in either game --
 // the same check, one level up, now that there are two tables to get wrong.
 ['nwi', 'ewi'].forEach((mode) => {
@@ -680,3 +698,13 @@ check('and say how many they left out', hist.skipped(mixed), 2);
 // would empty both views of their whole history.
 check('a game from before the modes is read',
 	hist.foldable([{ id: '9', prizes: [] }]).length, 1);
+
+// THE SUMMARY IS THE LAST THING IN THE FILE, and it has to be: `check()` only
+// counts, and nothing reads the count again. Written in the middle, every
+// check below it prints its own FAIL and then exits 0 -- which is exactly what
+// happened when this game's checks were appended on 2026-12-13, to a file
+// whose summary had always been its own last line. Eighty-eight checks ran
+// outside the result for as long as it took somebody to read the file.
+// Anything added from here on goes ABOVE this.
+if (bad === 0) console.log('nwi relay: all checks passed');
+else { console.log(`${bad} check(s) failed`); process.exit(1); }

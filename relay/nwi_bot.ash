@@ -113,6 +113,22 @@ void nwiBotSignup(string sender, string said) {
 	// turns out to be a pick, nwiRematch tells them what it read; if it turns
 	// out to be nothing, they hear nothing -- which is the state the pick is
 	// written in here, "" rather than "held".
+	//
+	// AND IT GOES IN THE ROW THIS GAME READS. A pick row is matched later by
+	// nwiRematchPicks(), a list row by nwiRematchLists(), and each walks its
+	// own keyspace -- so a ranked list kept here as a pick is a ranked list
+	// nothing ever reads again. That was not a gap but a silent loss: the
+	// player showed as having sent nothing, and before the fix above they
+	// could then hold the whole game up from a stage where they could neither
+	// resend nor be removed. The commonest way in was the obvious one --
+	// "sign me up", then the list, both before the shelf went up.
+	if (nwiEwi()) {
+		if (!nwiHasList(sender)) {
+			int [int] none;
+			nwiSetList(sender, none, said, "");
+		}
+		return;
+	}
 	if (!nwiHasPick(sender)) nwiSetPick(sender, $item[none], said, "");
 }
 
@@ -180,7 +196,10 @@ void nwiBotList(string sender, string said) {
 	// still stocking the case is recorded with no ids against it and read
 	// again when the shelf arrives (nwiRematch).
 	if (count(shelf) == 0) {
-		if (!nwiHasList(sender)) {
+		// nwiHasListSaid(), NOT nwiHasList(): a held list has no ids, so the
+		// other test is false of it and the next message overwrote it. See
+		// nwiHasListSaid() in nwi_game.ash for what that cost.
+		if (!nwiHasListSaid(sender)) {
 			int [int] none;
 			nwiSetList(sender, none, said, "held");
 		}
@@ -198,12 +217,24 @@ void nwiBotList(string sender, string said) {
 			int [int] none;
 			nwiSetList(sender, none, said, "");
 		}
-		// A LIST THAT HELD NOTHING AT ALL -- somebody talking -- gets the
-		// pick path's refusal, because there is no entry to name back at
-		// them. Anything with a bad entry in it gets that entry quoted.
-		nwiSayTo(sender, got.failed == ""
+		// A LIST WITH NO READABLE ENTRY AND NOTHING TO QUOTE gets the pick
+		// path's refusal, because there is no entry to name back at them;
+		// anything with a bad entry in it gets that entry quoted. Note which
+		// one that is: a message of ordinary words is NOT the first case --
+		// "thanks!" is a perfectly good thing to quote -- so the pick path's
+		// wording is reached only by an empty message, bare punctuation, or
+		// one that nwiSaidClean() empties.
+		string refusal = got.failed == ""
 			? nwiPickRefusal(got.near, count(shelf))
-			: nwiListRefusal(got.near, count(shelf), got.failed));
+			: nwiListRefusal(got.near, count(shelf), got.failed);
+		// AND WHAT IS STILL STANDING, when anything is. See
+		// nwiSayEwiListStands() for why a refusal that stops there misleads
+		// exactly the player it most matters to.
+		if (nwiHasList(sender)) {
+			refusal = refusal + " " + nwiFill(nwiSayEwiListStands(), "items",
+				nwiEwiListNamesOf(nwiRead(), sender));
+		}
+		nwiSayTo(sender, refusal);
 		return;
 	}
 
@@ -273,8 +304,14 @@ nwi_late nwiBotLateJoin(string sender, string said) {
 	// nwiSayConfirmedLate() AND NOT nwiSayConfirmed(), because "Confirmed" is
 	// the whole of what the latter says and this player missed the message that
 	// explains where to look. See it in nwi_prefs.ash.
+	//
+	// AND WHICH GAME IT IS, for nwiSayEwiPicks()' reason: this line is the
+	// only instruction this player ever gets, and the other game's version of
+	// it asks for one item -- which reads as a ranked list of one and costs
+	// them every round after the first.
 	out.toldPlayer = nwiSayTo(sender,
-		nwiFill(nwiSayConfirmedLate(), "shelf", nwiShelfName()));
+		nwiFill(nwiEwi() ? nwiSayEwiConfirmedLate() : nwiSayConfirmedLate(),
+			"shelf", nwiShelfName()));
 
 	// AND THE ROOM IS TOLD WHO TOOK IT. The kick announces that a spot is
 	// going; until this, nothing announced who got it, so a game watched from

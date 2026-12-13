@@ -154,7 +154,19 @@ PM, best first, commas between. You are told what it made of them, in order.
 A name twice is dropped without comment — a rank that cannot be reached is
 nothing to decide — and **one entry it cannot read refuses the whole list**,
 naming the words that failed, because a list where four of five were taken is
-not the ranking anybody sent.
+not the ranking anybody sent. A refusal never costs them a list that already
+read: they are told which words failed *and* what is still standing, since the
+dangerous version of this is a player who thinks they have replaced a ranking
+and has not.
+
+**Somebody who never sends a readable list sits the game out.** The rounds run
+without them, they are in nobody's roll, and they are not counted against the
+shelf — so a room of fifty with three people who never answered still plays.
+The host is told their names every time a round opens, which is as loud as
+this gets: the alternative was refusing to start a round while anybody was
+missing, and in the stage where the rounds run there is no way to empty that
+list — the player cannot send one, cannot be removed, cannot be kicked — so
+one quiet player ended the game with a full Display Case.
 
 **A round at a time, and you drive it.** In round one, every prize that is
 somebody's first choice is given out. One name on a prize and it is theirs:
@@ -262,7 +274,10 @@ gCLI lists them and the console page edits the ones you change often.
 | `nwiSayPickSeveral`, `nwiSayPickNear`, `nwiSayPickNearOne`, `nwiSayPickNoneClose` | the three ways a pick is refused: several prizes matched, nothing matched but something is close (one, or more than one), nothing close at all. **None of them asks a question.** The near lines used to read `Did you mean X or Y?`, and players answered `Yes` — which a matcher that reads item names can only refuse. Each one names what it found and says what to send. |
 | `nwiSayEwiOpen`, `nwiSayEwiOpenElsewhere`, `nwiSayEwiWarning`, `nwiSayEwiWarningElsewhere`, `nwiSayEwiFinalWarning`, `nwiSayEwiClosedElsewhere`, `nwiSayEwiPicks` | Everybody Wins It's twins of the lines that name the game or ask for a pick. Separate settings rather than a `<game>` token in the originals, for the reason the near lines above are separate: the defaults name Nobody Wants It or ask for one item, and a host who has reworded theirs keeps what they wrote. Everything else it says — the confirmations, the nudges, the shelf offer, the nickname answers, `Signups are now CLOSED` — names neither game and is shared. |
 | `nwiSayEwiTakenList` | what a player is told their list reads as: `Got it, in this order: <items>`. **In order**, because a fuzzy matcher is only safe if they can see what it made of them, and here the ranking is theirs too. |
-| `nwiSayEwiListRefused`, `nwiSayEwiListRefusedOne`, `nwiSayEwiListRefusedNone` | the three ways a list is refused, the same split as the pick refusals above: several prizes matched, nothing matched but something is close, nothing close at all. All three **name the words that failed** and say that nothing was taken — `I couldn't find that on the shelf` is answerable when one name was sent and unanswerable when five were. |
+| `nwiSayEwiListSeveral`, `nwiSayEwiListRefused`, `nwiSayEwiListRefusedOne`, `nwiSayEwiListRefusedNone` | the four ways a list is refused, the same split as the pick refusals above: several prizes matched exactly, nothing matched but something is close (more than one, or one), nothing close at all. All four **name the words that failed** and say that nothing was taken — `I couldn't find that on the shelf` is answerable when one name was sent and unanswerable when five were. Several exact hits get their own sentence, for the pick path's reason: three burritos are not *near* "burrito", they all contain it, and the remedy is a longer name rather than a better guess. |
+| `nwiSayEwiListStands` | said after a refusal **to somebody who already had a list**: `Your list is still the one you sent before: <items>.` Every refusal above opens "so I haven't taken any of it", which is true of the list just refused and read as true of the one they sent an hour ago. The shape that matters is a player changing their mind, having one entry refused, and the rounds then resolving against a ranking they believe they replaced. |
+| `nwiSayEwiConfirmedLate`, `nwiSayEwiAddedLate` | the two lines a player gets when they fill a kicked player's spot or the host types them in. They exist because the other game's versions ask for **the name of an item** — which this game reads as a perfectly good ranked list of one, so nothing refuses it and nothing warns the host, and that player sits out every round after their one choice is gone. |
+| `nwiSayPickNoneCloseOff`, `nwiSayEwiListRefusedNoneOff` | the same two "nothing close at all" lines, for a host who has cleared `nwiShelfCommandOn`. With the tick clear, `!shelf` is not a command — the message falls through and is read as a pick or a list entry — so the usual lines sent a player to send `!shelf`, had that refused as an item name, and told them to send `!shelf` again. |
 | `nwiSayEwiRound` | `Beginning winners for round <round>` — said only when the round has somebody winning outright in it. A round that opens straight onto a roll has no winners to put it in front of. |
 | `nwiSayEwiWinner`, `nwiSayEwiWinnerBonus` | `We have a winner! <name> wins <item>!`, and the same with `<bonus>` for a prize with something attached. A mystery uses the plain line, which is the point of a mystery. |
 | `nwiSayEwiTie` | `<names> all want <item>.` — `<names>` numbered, `A (1), B (2) & C (3)`, because the next sentence out is a number. `<n>` is how many. |
