@@ -89,7 +89,14 @@ void main() {
 	//
 	// The record was never in danger: a game is one file named for the second
 	// it started and this writes its own. It is the two preferences saying
-	// WHICH game is live that cannot be shared with a real one.
+	// WHICH game is live that cannot be shared with a real one -- and the
+	// INDEX, which this missed until 2026-12-14, when a run in COwliCK's own
+	// root (the only place this suite can run, since it needs the login) put a
+	// game played by nwiPlayer* names on their history page and it had to come
+	// off by hand. tests/nwi_results.test.ash's header has the reasoning for
+	// why putting the index back with buffer_to_file is right where rewriting
+	// it otherwise is not; the orphaned record file stays on disk, unreachable,
+	// because an id missing from the index is a game no script can open.
 	string live = nwiPhase();
 	if (live != "idle" && live != "done") {
 		print("nwi_game: a game is live (" + live + ") -- not running over it.", "red");
@@ -101,6 +108,8 @@ void main() {
 	string wasMode = get_property("nwiMode");
 	string wasPhase = get_property("nwiPhase");
 	string wasGame = get_property("nwiGameId");
+	// Read before this opens anything, and written back at the end.
+	buffer wasIndex = file_to_buffer("data/nwi_games.txt");
 
 	// AND THE SETTINGS IT LEANS ON ARE PINNED, not inherited. Every one of
 	// these is something a host changes from the page, so a test that reads
@@ -822,6 +831,7 @@ void main() {
 	set_property("nwiMode", wasMode);
 	set_property("nwiPhase", wasPhase);
 	set_property("nwiGameId", wasGame);
+	buffer_to_file(wasIndex, "data/nwi_games.txt");
 
 	if (failures == 0) print("nwi_game: all cases passed", "green");
 	else print(failures + " failure(s)", "red");

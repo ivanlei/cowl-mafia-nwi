@@ -120,6 +120,11 @@ void main() {
 	string wasCap = get_property("nwiPlayerCap");
 	string wasNicks = get_property("nwiNicknames");
 	string wasPause = get_property("nwiRollPauseSeconds");
+	// AND THE INDEX, for the reason tests/nwi_game.test.ash's guard gives: the
+	// record is this suite's own file, but nwiIndexGame() appends to the one
+	// list of games a host's history page reads, so a run without this leaves
+	// a game played by nwiPlayer* names in their console.
+	buffer wasIndex = file_to_buffer("data/nwi_games.txt");
 
 	set_property("nwiDryRun", "true");
 	set_property("nwiPlayerCap", "0");
@@ -442,6 +447,7 @@ void main() {
 	set_property("nwiMode", wasMode);
 	set_property("nwiPhase", wasPhase);
 	set_property("nwiGameId", wasGame);
+	buffer_to_file(wasIndex, "data/nwi_games.txt");
 
 	if (failures == 0) print("nwi_ewigame: all cases passed", "green");
 	else print(failures + " failure(s)", "red");
