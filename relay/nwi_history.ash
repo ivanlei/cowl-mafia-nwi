@@ -119,6 +119,23 @@ void nwiHistoryGame(buffer out, string id) {
 		foreach what, prize in shelf {
 			int key = what.to_int();
 			boolean taken = won contains key;
+			// ABOUT THIS PRIZE, BY FIELD. The picks path below splits the
+			// sent row and requires its id field to match, for the reason
+			// written there -- `ok|11107|308` contains "|308" and would read
+			// as a row about item 308. This game awards one prize per player
+			// (a winner leaves, so nwiEwiContenders stops offering them
+			// anything), so there is no reachable case here either; the same
+			// split costs the same four lines and the comment can stop being
+			// the only thing holding it.
+			string ewiSent = "";
+			if (taken) {
+				string said = nwiPrizeStateIn(rows,
+					nwiEwiNameOf(rows, won[key].player));
+				string [int] field = said.split_string("\\|");
+				if (count(field) > 1 && field[1] == key.to_string()) {
+					ewiSent = said;
+				}
+			}
 			nwiHistoryPrize(out, f, what, prize.count,
 				taken ? nwiEwiNameOf(rows, won[key].player) : "",
 				// `leftover` AND NOT `unwanted`, which is this game's whole
@@ -128,7 +145,7 @@ void nwiHistoryGame(buffer out, string id) {
 				// so the rows under it saying "unwanted" contradicted the
 				// line they were folded beneath.
 				taken ? "won" : "leftover",
-				taken ? nwiPrizeStateIn(rows, nwiEwiNameOf(rows, won[key].player)) : "");
+				ewiSent);
 			f = false;
 		}
 		// WON BUT NOT ON THE FINAL SHELF, the same case the picks path handles

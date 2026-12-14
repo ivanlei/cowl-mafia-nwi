@@ -81,7 +81,14 @@ string listed(string player) {
 	string key = player.to_lower_case();
 	if (!(lists contains key)) return "(nothing)";
 	int [int] ids = nwiListItems(lists[key]);
-	if (count(ids) == 0) return "(held)";
+	// HELD AND REFUSED BOTH HAVE NO IDS, and they are not the same row: a held
+	// list is one sent before the shelf was stocked and owed an answer, a
+	// refused one is words kept so the host can read them. Telling them apart
+	// is the whole point of nwiHasListSaid(), so a helper that printed
+	// "(held)" for either would hide exactly the bug this file now covers.
+	if (count(ids) == 0) {
+		return lists[key].state == "held" ? "(held)" : "(no ids)";
+	}
 	string out = "";
 	foreach i, id in ids {
 		if (out != "") out = out + ", ";
@@ -181,7 +188,11 @@ void main() {
 	// never sent. Nothing is taken: their words are kept with no ids against
 	// them so the host can read what they meant.
 	nwiChat("nwiPlayerCrate", "seal tooth, cocoa of youth", "");
-	check("one unreadable entry takes nothing", listed("nwiPlayerCrate"), "(held)");
+	// "(no ids)" AND NOT "(held)": a refused list and a held one both have no
+	// ids, and listed() used to print "(held)" for both -- which read as this
+	// check passing for the right reason when it would have passed either way.
+	check("one unreadable entry takes nothing", listed("nwiPlayerCrate"),
+		"(no ids)");
 	nwiChat("nwiPlayerCrate", "cocoa of youth", "");
 	check("and the list they send next reads", listed("nwiPlayerCrate"),
 		"cocoa of youth");

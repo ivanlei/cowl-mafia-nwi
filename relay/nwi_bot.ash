@@ -224,9 +224,14 @@ void nwiBotList(string sender, string said) {
 		// "thanks!" is a perfectly good thing to quote -- so the pick path's
 		// wording is reached only by an empty message, bare punctuation, or
 		// one that nwiSaidClean() empties.
-		string refusal = got.failed == ""
-			? nwiPickRefusal(got.near, count(shelf))
-			: nwiListRefusal(got.near, count(shelf), got.failed);
+		string refusal;
+		if (got.failed == "") {
+			refusal = nwiPickRefusal(got.near, count(shelf));
+		} else if (count(got.bad) > 1) {
+			refusal = nwiListRefusalMany(got.bad);
+		} else {
+			refusal = nwiListRefusal(got.near, count(shelf), got.failed);
+		}
 		// AND WHAT IS STILL STANDING, when anything is. See
 		// nwiSayEwiListStands() for why a refusal that stops there misleads
 		// exactly the player it most matters to.
@@ -577,12 +582,22 @@ void nwiChat(string sender, string message, string channel) {
 		return;
 	}
 
+	// ONE READ OF THE RECORD FROM HERE DOWN. Everything below asks the same
+	// file the same question: nwiIsPlayer() reads it, nwiEwi() reads it again,
+	// and in signups nwiPlayerCount() reads it a third time -- on KoLmafia's
+	// chat thread, once per private message, with fifty people answering at
+	// once. The reads above this line stay as they are, because the common
+	// case by a long way is a message with no game running at all and that
+	// must stay at one preference read.
+	string [string] rows = nwiRead();
+
 	if (stage == "signups") {
 		int cap = nwiPlayerCap();
 		// A cap turns away the player who was too slow, and says nothing,
 		// because the host is the one who should decide how that is put. The
 		// console shows them as turned away.
-		if (cap > 0 && nwiPlayerCount() >= cap && !nwiIsPlayer(sender)) {
+		if (cap > 0 && nwiPlayerCount(rows) >= cap
+			&& !nwiIsPlayerIn(rows, sender)) {
 			nwiWrite("turnedaway:" + sender.to_lower_case(), sender);
 			return;
 		}
@@ -591,13 +606,13 @@ void nwiChat(string sender, string message, string channel) {
 	}
 
 	// From here on the stage is closed, shelf, picks, tally or prizes.
-	if (nwiIsPlayer(sender)) {
+	if (nwiIsPlayerIn(rows, sender)) {
 		// A player talking after the picks are closed is talking, not picking.
 		if (stage == "tally" || stage == "prizes") return;
 		// WHICH GAME IT IS decides what a message from a player is: one item
 		// in Nobody Wants It, a ranked list in Everybody Wins It. Off the
 		// record and not the preference -- see nwiEwi() in nwi_game.ash.
-		if (nwiEwi()) nwiBotList(sender, message);
+		if (nwiEwi(rows)) nwiBotList(sender, message);
 		else nwiBotPick(sender, message);
 		return;
 	}
@@ -683,9 +698,15 @@ nwi_rematch nwiRematchLists() {
 			// refresh.
 			if (list.state == "held") {
 				int [int] none;
-				nwiSayTo(who, got.failed == ""
-					? nwiPickRefusal(got.near, count(shelf))
-					: nwiListRefusal(got.near, count(shelf), got.failed));
+				string why;
+				if (got.failed == "") {
+					why = nwiPickRefusal(got.near, count(shelf));
+				} else if (count(got.bad) > 1) {
+					why = nwiListRefusalMany(got.bad);
+				} else {
+					why = nwiListRefusal(got.near, count(shelf), got.failed);
+				}
+				nwiSayTo(who, why);
 				nwiSetList(who, none, list.said, "");
 			}
 			continue;

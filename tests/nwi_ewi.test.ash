@@ -89,15 +89,18 @@ void awarded(string [string] rows, int what, string name, int round, string how)
 	rows[nwiWonKey(what)] = nwiWonTo(won);
 }
 
-// Three prizes that exist, named for nothing in particular.
-int HAT = 1;        // seal-clubbing club
-int CLUB = 2;       // seal tooth
-int TOOTH = 3;      // helmet turtle
+// Three prizes that exist, named for what they actually are. They used to be
+// named one off -- HAT was item 1, which is a seal-clubbing club, and TOOTH
+// was the helmet turtle -- and a fixture whose names disagree with its ids is
+// a trap for whoever reads a failure here next.
+int CLUB = 1;        // seal-clubbing club
+int TOOTH = 2;       // seal tooth
+int HELMET = 3;      // helmet turtle
 
 // --- One claimant, several claimants ------------------------------------------
 //
-// THE WHOLE OF THE FIRST ROUND IN ONE RECORD. Spile alone on the hat, Tenon and
-// Dowel both on the club: one is announced and one is rolled for, which is the
+// THE WHOLE OF THE FIRST ROUND IN ONE RECORD. Spile alone on the club, Tenon and
+// Dowel both on the tooth: one is announced and one is rolled for, which is the
 // decision nwiEwiContenders() makes and the only one the console draws from.
 
 string [string] one;
@@ -113,12 +116,12 @@ ranks(one, "Dowel", "2,1");
 
 check("the round comes off the record", nwiEwiRound(one), 1);
 check("two prizes are in play at rank one", count(nwiEwiRoundItems(one, 1)), 2);
-check("one name on the hat", count(nwiEwiContenders(one, HAT)), 1);
-check("and it is theirs", nwiEwiContenders(one, HAT)[0], "spile");
-check("two names on the club", count(nwiEwiContenders(one, CLUB)), 2);
-// NOBODY NAMED THE TOOTH AT RANK ONE, and it is somebody's rank two: a prize
+check("one name on the hat", count(nwiEwiContenders(one, CLUB)), 1);
+check("and it is theirs", nwiEwiContenders(one, CLUB)[0], "spile");
+check("two names on the club", count(nwiEwiContenders(one, TOOTH)), 2);
+// NOBODY NAMED THE HELMET AT RANK ONE, and it is somebody's rank two: a prize
 // is in play in the round its claimant ranked it in, and in no other.
-check("and nothing on the tooth yet", count(nwiEwiContenders(one, TOOTH)), 0);
+check("and nothing on the tooth yet", count(nwiEwiContenders(one, HELMET)), 0);
 
 // --- Who is still playing -------------------------------------------------------
 //
@@ -136,14 +139,14 @@ gone(two, "Dowel");
 ranks(two, "Spile", "1,3");
 ranks(two, "Tenon", "2,3");
 ranks(two, "Dowel", "3,1");
-awarded(two, HAT, "Spile", 1, "sole");
+awarded(two, CLUB, "Spile", 1, "sole");
 
 check("the winner is out", count(nwiEwiPlaying(two)), 1);
 check("and so is the kicked one", (nwiEwiPlaying(two) contains "dowel"), false);
-// THE TOOTH IS RANK TWO FOR BOTH OF THEM AND RANK ONE FOR DOWEL. Only Tenon is
+// THE HELMET IS RANK TWO FOR BOTH OF THEM AND RANK ONE FOR DOWEL. Only Tenon is
 // still in and still empty-handed, so only Tenon is on it.
-check("one name on the tooth at rank two", count(nwiEwiContenders(two, TOOTH)), 1);
-check("and it is the one still playing", nwiEwiContenders(two, TOOTH)[0], "tenon");
+check("one name on the tooth at rank two", count(nwiEwiContenders(two, HELMET)), 1);
+check("and it is the one still playing", nwiEwiContenders(two, HELMET)[0], "tenon");
 
 // --- AND SOMEBODY WHO NEVER SENT A LIST ------------------------------------------
 //
@@ -177,9 +180,9 @@ string [string] muteFinal = mute;
 muteFinal["final"] = "true";
 muteFinal["round"] = "0";
 check("nor in the final round's hat",
-	count(nwiEwiContenders(muteFinal, TOOTH)), 1);
+	count(nwiEwiContenders(muteFinal, HELMET)), 1);
 check("which holds only the player who sent one",
-	nwiEwiContenders(muteFinal, TOOTH)[0], "spile");
+	nwiEwiContenders(muteFinal, HELMET)[0], "spile");
 
 // A LIST ROW WITH NO IDS IS NOT A LIST, which is the shape a held message and
 // a refused one both leave behind.
@@ -203,13 +206,13 @@ stock(skip, "1,2,3");
 seat(skip, "Spile");
 seat(skip, "Tenon");
 ranks(skip, "Spile", "1,2");
-ranks(skip, "Tenon", "3,1");       // rank two is the hat, already gone
-awarded(skip, HAT, "Dowel", 1, "roll");
+ranks(skip, "Tenon", "3,1");       // rank two is the club, already gone
+awarded(skip, CLUB, "Dowel", 1, "roll");
 
 check("an already-won prize is not in play again",
-	count(nwiEwiContenders(skip, HAT)), 0);
+	count(nwiEwiContenders(skip, CLUB)), 0);
 check("so round two has one prize in it", count(nwiEwiRoundItems(skip, 2)), 1);
-check("and it is the one nobody has", nwiEwiRoundItems(skip, 2)[0], CLUB);
+check("and it is the one nobody has", nwiEwiRoundItems(skip, 2)[0], TOOTH);
 
 // --- Which round is next ---------------------------------------------------------
 //
@@ -225,10 +228,10 @@ next["round"] = "1";
 stock(next, "1,2,3");
 seat(next, "Spile");
 ranks(next, "Spile", "1,2,3");
-awarded(next, CLUB, "Tenon", 1, "sole");  // Spile's rank two, gone
+awarded(next, TOOTH, "Tenon", 1, "sole");  // Spile's rank two, gone
 
 check("round one is still live", nwiEwiRoundLive(next), true);
-awarded(next, HAT, "Spile", 1, "sole");   // now Spile has won
+awarded(next, CLUB, "Spile", 1, "sole");   // now Spile has won
 check("a player who has won has no next round", nwiEwiNextRound(next), 0);
 
 string [string] deep;
@@ -237,8 +240,8 @@ deep["round"] = "1";
 stock(deep, "1,2,3");
 seat(deep, "Spile");
 ranks(deep, "Spile", "2,1,3");
-awarded(deep, CLUB, "Tenon", 1, "roll");  // their rank one is gone
-awarded(deep, HAT, "Dowel", 1, "sole");   // and so is their rank two
+awarded(deep, TOOTH, "Tenon", 1, "roll");  // their rank one is gone
+awarded(deep, CLUB, "Dowel", 1, "sole");   // and so is their rank two
 
 check("the empty rounds are skipped over", nwiEwiNextRound(deep), 3);
 check("round one has nothing in it", nwiEwiRoundLive(deep), false);
@@ -261,14 +264,14 @@ seat(last, "Dowel");
 ranks(last, "Spile", "1");
 ranks(last, "Tenon", "1");
 ranks(last, "Dowel", "1");
-awarded(last, HAT, "Spile", 1, "roll");
+awarded(last, CLUB, "Spile", 1, "roll");
 
 check("the final round knows itself", nwiEwiFinal(last), true);
 check("two prizes are left", count(nwiEwiLeftovers(last)), 2);
 // EVERYBODY STILL EMPTY-HANDED IS ON EVERY ONE OF THEM, which is what a final
 // round is -- their lists are used up and had nothing in them anyway.
-check("and both of them are everybody's", count(nwiEwiContenders(last, CLUB)), 2);
-check("the one already won is nobody's", count(nwiEwiContenders(last, HAT)), 0);
+check("and both of them are everybody's", count(nwiEwiContenders(last, TOOTH)), 2);
+check("the one already won is nobody's", count(nwiEwiContenders(last, CLUB)), 0);
 // AND THE GAME CAN COME TRUE TO ITS NAME: two left, two prizes.
 check("enough prizes to go round", nwiEwiEnoughPrizes(last), true);
 
@@ -301,16 +304,16 @@ seat(mid, "Spile");
 seat(mid, "Tenon");
 ranks(mid, "Spile", "2");
 ranks(mid, "Tenon", "2");
-mid[nwiRollKey(CLUB)] = "spile,tenon" + NWI_SEP + "1000";
+mid[nwiRollKey(TOOTH)] = "spile,tenon" + NWI_SEP + "1000";
 
-check("a pending roll is found", nwiEwiPending(mid).what, CLUB);
+check("a pending roll is found", nwiEwiPending(mid).what, TOOTH);
 check("with its players in order", nwiRollPlayers(nwiEwiPending(mid))[0], "spile");
 check("and the moment it was announced", nwiEwiPending(mid).at, 1000);
 
 // SPENT IS NOT PENDING, and the record says both for one instant: nwiEwiReveal
 // writes the won: row before it clears the roll: row, on purpose, so that a
 // run which stopped between the two offers nothing twice.
-awarded(mid, CLUB, "Tenon", 1, "roll");
+awarded(mid, TOOTH, "Tenon", 1, "roll");
 check("a roll whose prize is won is spent", nwiEwiPending(mid).what, 0);
 
 // --- Reading the winners back ---------------------------------------------------
@@ -324,13 +327,13 @@ done["mode"] = "ewi";
 stock(done, "1,2,3");
 seat(done, "Spile");
 seat(done, "Tenon");
-awarded(done, HAT, "Spile", 1, "sole");
-awarded(done, CLUB, "Tenon", 2, "roll");
+awarded(done, CLUB, "Spile", 1, "sole");
+awarded(done, TOOTH, "Tenon", 2, "roll");
 
 check("two prizes have been won", count(nwiEwiWon(done)), 2);
-check("and the roll says so", nwiEwiWon(done)[CLUB].how, "roll");
-check("the round is remembered", nwiEwiWon(done)[CLUB].round, 2);
-check("a player's prize is found by name", nwiEwiWonBy(done)["spile"], HAT);
+check("and the roll says so", nwiEwiWon(done)[TOOTH].how, "roll");
+check("the round is remembered", nwiEwiWon(done)[TOOTH].round, 2);
+check("a player's prize is found by name", nwiEwiWonBy(done)["spile"], CLUB);
 check("nobody is left empty-handed", count(nwiEwiPlaying(done)), 0);
 // THE NAME AS KOL SPELLS IT, from the roster row, because every key in here is
 // lower-cased and announcing one of those would say "spile wins" to a room.

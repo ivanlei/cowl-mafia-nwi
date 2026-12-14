@@ -262,6 +262,25 @@ int NWI_NICK_MAX = 20;
 
 // --- Keeping only what is asked for --------------------------------------------
 
+// SPACE OFF BOTH ENDS, in the lowest file in this import graph, because four
+// places had their own copy of this four-line loop: the matcher's normaliser
+// and its list reader, the game-index reader, the typed-name reader and the
+// nickname cleaner. ASH resolves a call against what it has already read, so
+// the shared one has to live where everything can see it -- nwi_prefs.ash
+// imports nothing and every other file reaches it.
+//
+// THREE LEADING-ONLY LOOPS ARE LEFT ALONE on purpose (nwi_chat.ash's splitter
+// and the two command readers in nwi_bot.ash): they cut the space in front of
+// a word they are about to measure or slice, and taking the trailing space as
+// well would be a change in what they do, not a tidy-up.
+string nwiTrim(string text) {
+	string out = text;
+	while (out.starts_with(" ")) out = out.substring(1);
+	while (out.ends_with(" ")) out = out.substring(0, out.length() - 1);
+	return out;
+}
+
+
 // AN ALLOW LIST, not a list of things to strip. The difference is which way
 // the mistakes go: a blocklist is wrong every time somebody finds a character
 // nobody thought of, and it is silent about it. This was a blocklist of "|"
@@ -326,8 +345,7 @@ string nwiCleanNick(string nick) {
 	// make a strange nickname, it makes a settings file that no longer parses.
 	string clean = nwiOnly(nick, NWI_NICK_OK, " ");
 	while (clean.contains_text("  ")) clean = clean.replace_string("  ", " ");
-	while (clean.starts_with(" ")) clean = clean.substring(1);
-	while (clean.ends_with(" ")) clean = clean.substring(0, clean.length() - 1);
+	clean = nwiTrim(clean);
 	// CUT, NOT REFUSED. A player who gets a shorter nickname than they asked
 	// for can see that in the answer, which quotes what they actually got; a
 	// player who is refused is left wondering what the rule was.
@@ -923,6 +941,17 @@ string nwiSayEwiListRefusedNone() {
 		"I couldn't read \"<words>\" in your list, so I haven't taken any of"
 		+ " it. Nothing on the shelf is close to that -- send <command> and"
 		+ " I'll mail you all <n>, then send your list again.");
+}
+
+// WHEN MORE THAN ONE ENTRY FAILED. No <items>: with several unreadable
+// entries, near misses would be about one of them and silent about the rest,
+// which reads as the script having noticed only one. The words it names are
+// every entry that failed, quoted, so a player fixes them all in one go
+// instead of learning about them a round trip at a time.
+string nwiSayEwiListRefusedMany() {
+	return nwiPref("nwiSayEwiListRefusedMany",
+		"I couldn't read <words> in your list, so I haven't taken any of it."
+		+ " Send the whole list again with those fixed.");
 }
 
 // With the shelf command switched off -- see nwiSayPickNoneCloseOff().

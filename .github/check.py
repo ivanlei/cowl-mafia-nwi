@@ -413,6 +413,60 @@ def check_ash_symbols(files, fail, shipped):
             fail(f, f"calls {called[name]}(), which {detail}")
 
 
+def check_ash_order(files, fail, shipped):
+    # ASH RESOLVES A CALL AGAINST WHAT IT HAS ALREADY READ, so a helper defined
+    # BELOW the function that calls it is undefined at run time -- "Function
+    # 'nwiEwiClaimantsIn( string [string], int )' undefined", and for a relay
+    # script that is a one-byte 404 with no error anywhere.
+    #
+    # check_ash_symbols above cannot see this: it asks whether a name is
+    # defined in this file or anything it imports, and a name defined later in
+    # the same file answers yes. That gap shipped twice in one branch -- once
+    # with a renderer put in the wrong file, once with three hoisted helpers
+    # appended beside the function they were extracted from -- and both times
+    # the gate said ok and the suites found it.
+    #
+    # Only same-file calls are checked. A name an IMPORTED file defines is
+    # already in scope wherever it is used here, whichever order the two
+    # definitions sit in.
+    ash = sorted(f for f in files if f.endswith(".ash"))
+    text = {f: ash_strip(read(f)) for f in ash}
+    defines = {f: ash_defines(text[f]) for f in ash}
+
+    def imported(start):
+        seen, queue = set(), [start]
+        while queue:
+            f = queue.pop()
+            for m in IMPORT.finditer(text.get(f, "")):
+                for d in IMPORT_DIRS:
+                    cand = f"{d}/{m.group(1)}"
+                    if cand in shipped and cand not in seen:
+                        seen.add(cand)
+                        queue.append(cand)
+        return seen
+
+    for f in ash:
+        elsewhere = set()
+        for g in imported(f):
+            elsewhere |= defines.get(g, set())
+        first = {}
+        for m in DEF.finditer(text[f]):
+            if m.group(1).lower() in STATEMENTS:
+                continue
+            name = m.group(2).lower()
+            if name not in first:
+                first[name] = m.start()
+        for m in CALL.finditer(text[f]):
+            name = m.group(1).lower()
+            if name not in first or name in elsewhere:
+                continue
+            if m.start() < first[name]:
+                line = text[f].count("\n", 0, m.start()) + 1
+                fail(f, f"line {line} calls {m.group(1)}(), which this file"
+                        f" defines further down -- ASH resolves a call against"
+                        f" what it has already read, so move the definition up")
+
+
 def check_ash_reserved(files, fail):
     # A reserved word used as a variable or a parameter name does not compile,
     # and nothing else here can see it: check_imports resolves imports,
@@ -569,6 +623,7 @@ def main():
     check_assets(files, fail, shipped)
     check_imports(files, fail, shipped)
     check_ash_symbols(files, fail, shipped)
+    check_ash_order(files, fail, shipped)
     check_ash_reserved(files, fail)
     check_row_classes(files, fail)
     check_media_prefs(files, fail)

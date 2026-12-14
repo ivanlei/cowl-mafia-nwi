@@ -172,6 +172,12 @@ void nwiStateJson(buffer out) {
 	if (nwiEwi(rows)) {
 		nwi_roll pending = nwiEwiPending(rows);
 		boolean [string] playing = nwiEwiPlaying(rows);
+		// READ ONCE, HERE. Everything below used to rebuild these per prize
+		// and per name -- see "The same answers, from pieces already in hand"
+		// in nwi_ewi.ash for what that cost on a forty-prize shelf.
+		nwi_player [string] roster = nwiPlayers(rows);
+		int [int] leftovers = nwiEwiLeftovers(rows);
+		string [string] choices = nwiEwiChoices(rows, nwiEwiRound(rows));
 		out.append(",\"ewi\":{");
 		out.append("\"round\":" + nwiEwiRound(rows));
 		out.append(",\"nextRound\":" + nwiEwiNextRound(rows));
@@ -184,11 +190,12 @@ void nwiStateJson(buffer out) {
 		// prizes to give out" -- the one failure this file's own header
 		// promises not to ship.
 		out.append(",\"roundLive\":"
-			+ (nwiEwiRoundLive(rows) ? "true" : "false"));
+			+ (count(choices) > 0 ? "true" : "false"));
 		out.append(",\"final\":" + (nwiEwiFinal(rows) ? "true" : "false"));
 		out.append(",\"playing\":" + count(playing));
-		out.append(",\"leftovers\":" + count(nwiEwiLeftovers(rows)));
-		out.append(",\"enough\":" + (nwiEwiEnoughPrizes(rows) ? "true" : "false"));
+		out.append(",\"leftovers\":" + count(leftovers));
+		out.append(",\"enough\":"
+			+ (count(leftovers) >= count(playing) ? "true" : "false"));
 		// THE ROLL ON THE TABLE. `due` is a moment and not a countdown, which
 		// is the shape `closeAt` and `completeDue` already have and for their
 		// reason: seconds computed here are wrong by the time the page draws
@@ -202,7 +209,7 @@ void nwiStateJson(buffer out) {
 		foreach i, key in nwiRollPlayers(pending) {
 			nwiComma(out, firstRoll);
 			firstRoll = false;
-			out.append(nwiQuote(nwiShown(nwiEwiNameOf(rows, key))));
+			out.append(nwiQuote(nwiShown(nwiEwiNameIn(roster, key))));
 		}
 		out.append("]");
 		// WHAT IS IN PLAY RIGHT NOW, each prize with who is on it -- which is
@@ -212,12 +219,32 @@ void nwiStateJson(buffer out) {
 		out.append(",\"inPlay\":[");
 		boolean firstPlay = true;
 		int [int] offering;
-		// if/else and not a ternary: ASH's conditional operator is for
-		// values, and these are maps.
-		if (nwiEwiFinal(rows)) offering = nwiEwiLeftovers(rows);
-		else offering = nwiEwiRoundItems(rows, nwiEwiRound(rows));
+		// if/else where a ternary would do, and only because these two lines
+		// read better apart than joined. A ternary over two identical map
+		// types does compile -- measured 2026-12-13, after three comments in
+		// this branch claimed otherwise.
+		if (nwiEwiFinal(rows)) offering = leftovers;
+		else offering = nwiEwiItemsIn(choices);
+		// ORDER UNCHANGED. `offering` is still walked rather than `choices`
+		// directly, because a map keyed by item id as a STRING iterates
+		// lexicographically -- "10" before "9" -- and the host should not
+		// watch the prize rows reshuffle for no reason.
+		boolean ewiFinal = nwiEwiFinal(rows);
 		foreach i, id in offering {
-			string [int] contenders = nwiEwiContenders(rows, id);
+			string [int] contenders;
+			// THE FINAL ROUND'S CONTENDERS ARE EVERYBODY STILL PLAYING, and
+			// `leftovers` is already shelf-minus-won, so every id here is
+			// unwon by construction. A ranked round's come straight out of
+			// the hoisted choices.
+			if (ewiFinal) {
+				int n = 0;
+				foreach key in playing {
+					contenders[n] = key;
+					n = n + 1;
+				}
+			} else {
+				contenders = nwiEwiClaimantsIn(choices, id);
+			}
 			if (count(contenders) == 0) continue;
 			nwiComma(out, firstPlay);
 			firstPlay = false;
@@ -228,7 +255,7 @@ void nwiStateJson(buffer out) {
 			foreach j, key in contenders {
 				nwiComma(out, firstWho);
 				firstWho = false;
-				out.append(nwiQuote(nwiShown(nwiEwiNameOf(rows, key))));
+				out.append(nwiQuote(nwiShown(nwiEwiNameIn(roster, key))));
 			}
 			out.append("]}");
 		}
@@ -242,7 +269,7 @@ void nwiStateJson(buffer out) {
 		foreach id, won in nwiEwiWon(rows) {
 			nwiComma(out, firstWon);
 			firstWon = false;
-			string name = nwiEwiNameOf(rows, won.player);
+			string name = nwiEwiNameIn(roster, won.player);
 			out.append("{\"id\":" + id);
 			out.append(",\"item\":" + nwiQuote(nwiPrizeNameOf(id)));
 			out.append(",\"name\":" + nwiQuote(name));
@@ -638,6 +665,7 @@ void main() {
 	case "ewiroll": move = nwiEwiRollFor(form_field("arg")); moved = true; break;
 	case "ewireveal": move = nwiEwiReveal(); moved = true; break;
 	case "ewifinal": move = nwiEwiFinalRound(); moved = true; break;
+	case "ewiunwin": move = nwiEwiUnwin(form_field("arg")); moved = true; break;
 	case "complete": move = nwiComplete(); moved = true; break;
 	case "completestep": move = nwiCompleteStep(); moved = true; break;
 	case "completestop": move = nwiCompleteStop(); moved = true; break;

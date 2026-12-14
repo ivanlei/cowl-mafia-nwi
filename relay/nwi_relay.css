@@ -634,6 +634,12 @@ button.nwi-quiet {
    beside it is what says which. Not a loss, so not the red. */
 .nwi-out-leftover { color: #888; }
 
+/* The Undo on a winner's row: a way back, not a thing to reach for. Quieter
+   than the Send beside it, which is the press the host is actually looking
+   for while a game is running. */
+.nwi-undo { opacity: 0.75; margin-left: 4px; }
+.nwi-undo:hover { opacity: 1; }
+
 /* --- Finding one ------------------------------------------------------------ */
 .nwi-find { position: relative; margin: 0 0 8px; }
 

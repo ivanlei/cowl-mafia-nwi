@@ -44,6 +44,7 @@ string nwiHelp() {
 	row("roll &lt;item id&gt;", "start the roll for a prize several people chose");
 	row("reveal", "roll the die now, once the pause is up");
 	row("final", "open the final round: what is left, among whoever is left");
+	row("unwin &lt;item id&gt;", "take a win back, while the prize is unsent");
 	row("send &lt;player&gt;", "send that winner their prize");
 	row("finish", "close the game");
 	row("abort", "abandon it without finishing");
@@ -341,6 +342,13 @@ void main(string ... words) {
 		return;
 	case "final":
 		nwiSayMove(nwiEwiFinalRound());
+		return;
+	case "unwin":
+		if (rest == "") {
+			print("nwi: take back which prize? (an item id)", "red");
+			return;
+		}
+		nwiSayMove(nwiEwiUnwin(rest));
 		return;
 	case "send":
 		if (rest == "") {

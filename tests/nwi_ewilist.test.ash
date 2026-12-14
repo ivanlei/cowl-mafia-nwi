@@ -9,12 +9,19 @@
 // by nwiReadList() in relay/nwi_match.ash, and this is the file that says what
 // it reads.
 //
-// IT TOUCHES NOTHING, like tests/nwi_ewi.test.ash and for its reason: the
-// shelf is built here rather than read from a game, so there is no record, no
-// index and no preference. The matcher's own settings (nwiTypoMax,
-// nwiNearCount) fall back to their defaults when get_property answers "",
-// which is what a logged-out run answers, so the typo budget below is the real
-// one.
+// IT WRITES NOTHING, like tests/nwi_ewi.test.ash and for its reason: the shelf
+// is built here rather than read from a game, so there is no record and no
+// index, and nothing here changes a preference.
+//
+// IT DOES READ SOME, and this is the caveat to run it with. The matcher's own
+// settings (nwiTypoMax, nwiNearCount) fall back to their defaults when
+// get_property answers "" -- which is what a logged-out headless run answers,
+// so the typo budget below is the real one. The REFUSALS are a different
+// matter: nwiListRefusal() reads five wording preferences, and the checks
+// below match on phrases from their DEFAULTS. A host who has reworded their
+// refusals will see those checks go red against perfectly good code, and the
+// answer is to read what their wording actually says, not to change this file.
+// Everything up to "The refusals" is wording-free.
 //
 // WHAT IS NOT HERE. "A refused list must not overwrite one that read" and "a
 // second readable list replaces the first, whole" are rules about the RECORD,
@@ -200,6 +207,36 @@ string several = nwiListRefusal(ambiguous, count(shelf), "the thing");
 check("several matched names them", several.contains_text("seal tooth"), true);
 check("and still asks for the whole list",
 	several.contains_text("whole list again"), true);
+
+// SEVERAL ENTRIES FAILED, which is the common shape of a bad list and the one
+// the refusal used to answer by naming the first and saying "with that one
+// fixed" -- so a player with three bad entries learned about them one round
+// trip at a time. `failed` stays the first (the near misses beside it are
+// about that entry); `bad` carries them all.
+
+// ON THIS FIXTURE'S SHELF: pail, then two entries that are not. "spice
+// melange" would have been a third bad entry -- it reads as an item name but
+// this shelf does not stock it, which is the whole point of the matcher
+// taking a shelf.
+nwi_listread many = nwiReadList(
+	"pail, a sack of doorknobs, seal tooth, wrong thing entirely",
+	shelf);
+check("a list with two bad entries is refused", many.ok, false);
+check("and every bad entry is kept", count(many.bad), 2);
+check("the first is still `failed`", many.failed, "a sack of doorknobs");
+string plural = nwiListRefusalMany(many.bad);
+check("the plural refusal names them both",
+	plural.contains_text("\"a sack of doorknobs\"")
+		&& plural.contains_text("\"wrong thing entirely\""), true);
+check("joined with and", plural.contains_text("and \"wrong thing entirely\""), true);
+check("and asks for the whole list again",
+	plural.contains_text("whole list again"), true);
+// THE RULE THAT HOLDS FOR ALL FOUR REFUSALS, not just the one above: a
+// question is answered with "Yes" by somebody, and nothing here can read that.
+check("no refusal asks a question",
+	refusal.contains_text("?") || closest.contains_text("?")
+		|| closer.contains_text("?") || several.contains_text("?")
+		|| plural.contains_text("?"), false);
 
 // --- A message that was not a list at all --------------------------------------
 //

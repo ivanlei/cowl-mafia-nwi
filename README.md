@@ -190,6 +190,13 @@ a clock is the minute between a roll being called and the die landing, which
 is there for the anticipation and is `nwiRollPauseSeconds` if a minute is not
 your pace.
 
+**A win can be taken back** while the prize has not gone out — the Undo on the
+winner's row, or `nwi unwin <item id>`. It puts the player back in the game and
+the prize back on the shelf, and says nothing in the channel: the room heard a
+name, and what to tell them is yours to put. Once the kmail has gone it is
+refused, because a kmail cannot be unsent and the alternative is offering the
+same prize to somebody else.
+
 **Then the final round.** Once every list is used up, whatever is left on the
 shelf is rolled for among whoever is still empty-handed — which is also where
 a prize nobody ranked at all ends up. **With at least as many prizes as
@@ -238,7 +245,7 @@ gCLI lists them and the console page edits the ones you change often.
 | | |
 |---|---|
 | `nwiMode` | which game: `nwi` (default) or `ewi` for [Everybody Wins It](#the-other-game-everybody-wins-it). Read once, when signups open, and written into that game's record — so a game is the game it opened as and changing this mid-game is the next game's setting. |
-| `nwiRollPauseSeconds` | Everybody Wins It: how long between a roll being called and the die landing (default `60`). The pause is for the anticipation, so it is the one thing here on a clock. |
+| `nwiRollPauseSeconds` | Everybody Wins It: how long between a roll being called and the die landing (default `60`, least `1` — `0` is not "no pause"). The pause is for the anticipation, so it is the one thing here on a clock. A roll is due a pause after the moment its tie was announced, so **changing this while a roll is waiting moves that roll** — set it shorter and the die may land on the console's next poll. |
 | `nwiShelfName` | the Display Case shelf the prizes are on (default `NWI`) |
 | `nwiPlayerCap` | `0` for unlimited, or a fixed number |
 | `nwiNicknames` | what the host calls people, `name=nick` separated by `\|`, set from the box beside each name on the roster **or by the player with `!nick`**. The last one written wins and neither outranks the other: a host types over a nickname they do not like, and a player types over one the host gave them. At most 20 characters. Every line the script says uses the nickname; it still PMs the real name. They outlive the game. |

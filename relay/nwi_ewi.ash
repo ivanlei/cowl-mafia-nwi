@@ -67,6 +67,56 @@ string nwiRollKey(int id) {
 	return "roll:" + id;
 }
 
+// --- The same answers, from pieces already in hand -------------------------------
+//
+// WHY THESE EXIST. Every function above takes `rows` and rebuilds what it
+// needs, which is right for a host pressing a button once -- and wrong for
+// nwi_api.ash, which answers the console every three seconds and used to ask
+// nwiEwiContenders() once per prize. Each of those calls rebuilt the round's
+// choices, which rebuilds the lists, the winners and the playing set, which
+// rebuilds the winners again; and nwiEwiNameOf() rebuilt the whole roster per
+// contender. Forty prizes in a final round was thousands of map walks every
+// three seconds, per open console, in a relay script that blocks the host's
+// browser while it runs.
+//
+// The rule-bearing code stays in one place: each `…In` function holds the
+// rule and the `rows` version calls it with freshly read pieces.
+//
+// AND THEY SIT ABOVE EVERY CALLER, which is not a style choice: ASH
+// resolves a call against what it has already read, so one of these left
+// below nwiEwiClaimants() or nwiEwiNameOf() is undefined at run time.
+// .github/check.py does not catch it -- it asks whether a name exists
+// somewhere in the imports, not whether it exists yet.
+
+int [int] nwiEwiItemsIn(string [string] choices) {
+	int [int] out;
+	int n = 0;
+	foreach what, who in choices {
+		if (!what.is_integer()) continue;
+		out[n] = what.to_int();
+		n = n + 1;
+	}
+	return out;
+}
+
+string [int] nwiEwiClaimantsIn(string [string] choices, int what) {
+	string [int] out;
+	string at = what.to_string();
+	if (!(choices contains at)) return out;
+	int n = 0;
+	foreach i, who in choices[at].split_string(",") {
+		if (who == "") continue;
+		out[n] = who;
+		n = n + 1;
+	}
+	return out;
+}
+
+string nwiEwiNameIn(nwi_player [string] players, string key) {
+	if (players contains key) return players[key].name;
+	return key;
+}
+
 nwi_won nwiWonFrom(string value) {
 	nwi_won out;
 	string [int] bits = value.split_string("\\" + NWI_SEP);
@@ -232,17 +282,7 @@ string [string] nwiEwiChoices(string [string] rows, int round) {
 
 // The claimants of one prize in one round, in the order they will be numbered.
 string [int] nwiEwiClaimants(string [string] rows, int round, int what) {
-	string [int] out;
-	string [string] choices = nwiEwiChoices(rows, round);
-	string at = what.to_string();
-	if (!(choices contains at)) return out;
-	int n = 0;
-	foreach i, who in choices[at].split_string(",") {
-		if (who == "") continue;
-		out[n] = who;
-		n = n + 1;
-	}
-	return out;
+	return nwiEwiClaimantsIn(nwiEwiChoices(rows, round), what);
 }
 
 // THE LONGEST LIST ANYBODY STILL PLAYING SENT, which is how far the rounds can
@@ -326,8 +366,7 @@ boolean nwiEwiEnoughPrizes(string [string] rows) {
 // without a nickname, since the nickname lookup lower-cases its own key and
 // so cannot tell a key from a name.
 string nwiEwiNameOf(string [string] rows, string key) {
-	nwi_player [string] all = nwiPlayers(rows);
-	return (all contains key) ? all[key].name : key;
+	return nwiEwiNameIn(nwiPlayers(rows), key);
 }
 
 // THE SAME, FOR A COLLECTION OF KEYS, which is what every one of this game's
@@ -376,12 +415,5 @@ string [int] nwiEwiContenders(string [string] rows, int what) {
 // write it disagreed about whether to check `is_integer()`, which is the kind
 // of difference that only shows up on a hand-edited record.
 int [int] nwiEwiRoundItems(string [string] rows, int round) {
-	int [int] out;
-	int n = 0;
-	foreach what, who in nwiEwiChoices(rows, round) {
-		if (!what.is_integer()) continue;
-		out[n] = what.to_int();
-		n = n + 1;
-	}
-	return out;
+	return nwiEwiItemsIn(nwiEwiChoices(rows, round));
 }

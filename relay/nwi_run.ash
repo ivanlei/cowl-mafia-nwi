@@ -797,9 +797,7 @@ nwi_move nwiAddPlayer(string typed) {
 		out.why = "the list is settled once the picks close";
 		return out;
 	}
-	string name = typed;
-	while (name.starts_with(" ")) name = name.substring(1);
-	while (name.ends_with(" ")) name = name.substring(0, name.length() - 1);
+	string name = nwiTrim(typed);
 	if (name == "") {
 		out.why = "no name typed";
 		return out;
@@ -1629,6 +1627,65 @@ nwi_move nwiEwiRollFor(string arg) {
 	return out;
 }
 
+// TAKING A WIN BACK, which until now meant editing the record by hand with the
+// room waiting. A `won:` row ends that player's game -- nwiEwiPlaying() drops
+// them, so nwiEwiContenders() stops offering them anything -- and takes its
+// prize out of nwiEwiLeftovers(), so one wrong press removes a player AND a
+// prize from the rest of the evening.
+//
+// The two ways to write a wrong one are closed now (nwiEwiNotOnShelf, and the
+// contenders check above), so what is left is a host who changed their mind or
+// mis-read a name, and the remedy is cheap: nwiEwiWon() already skips a `won:`
+// row whose value is empty, so an undo is one write and no new record shape.
+//
+// REFUSED ONCE THE PRIZE HAS GONE OUT, and this is the point of the move
+// rather than an edge of it: undoing a sent win puts a player back in the game
+// holding the prize, and the game would then offer that same prize to somebody
+// else. A kmail cannot be unsent. A host in that position has a problem the
+// script cannot fix, and it should say so instead of making it worse.
+//
+// IT SAYS NOTHING IN THE CHANNEL. The room heard a name; what to tell them is
+// the host's to put, and a bot line reading "actually, no" is worse than the
+// host's own sentence.
+nwi_move nwiEwiUnwin(string arg) {
+	nwi_move out;
+	string [string] rows = nwiRead();
+	out.why = nwiEwiNotReady(rows);
+	if (out.why != "") return out;
+	if (!arg.is_integer()) {
+		out.why = "which prize?";
+		return out;
+	}
+	int what = arg.to_int();
+	nwi_won [int] won = nwiEwiWon(rows);
+	if (!(won contains what)) {
+		out.why = nwiPrizeNameOf(what) + " has not been won";
+		return out;
+	}
+	string who = nwiEwiNameOf(rows, won[what].player);
+	// BY FIELD, for nwi_history.ash's reason: a sent row is state|id|count,
+	// and contains_text("|" + id) also matches the count.
+	string said = nwiPrizeStateIn(rows, who);
+	string [int] field = said.split_string("\\" + NWI_SEP);
+	if (count(field) > 1 && field[1] == what.to_string()
+		&& (field[0] == "ok" || field[0] == "dry")) {
+		out.why = nwiPrizeNameOf(what) + " has already gone to " + nwiShown(who)
+			+ " -- a kmail cannot be unsent";
+		return out;
+	}
+	// AND NOT WHILE A ROLL IS WAITING, the rule every other move in this round
+	// keeps: the room is on one line, and this one changes who is in the hat.
+	if (nwiEwiPending(rows).what != 0) {
+		out.why = "a roll is waiting -- let it land first";
+		return out;
+	}
+	nwiWrite(nwiWonKey(what), "");
+	out.ok = true;
+	out.note = nwiShown(who) + " no longer has " + nwiPrizeNameOf(what)
+		+ ", and is back in the game";
+	return out;
+}
+
 // THE DIE, nwiRollPauseSeconds() after the names went out.
 //
 // ASKED FOR BY THE PAGE, NOT PRESSED. Every other step of this game is a host
@@ -1746,6 +1803,17 @@ nwi_move nwiEwiFinalRound() {
 		} else {
 			out.why = "everybody has won something already";
 		}
+		return out;
+	}
+	// AND SOMETHING TO PUT IN THE HAT. Every other guard here asks whether the
+	// ranked rounds are done; none asked whether there was anything left, so
+	// with fewer prizes than players -- the case the console warns about and
+	// deliberately does not refuse -- the final round opened onto an empty
+	// shelf. Players still empty-handed, nothing in play, and no button but
+	// Finish: a dead end that looked like a bug in the rounds.
+	if (count(nwiEwiLeftovers(rows)) == 0) {
+		out.why = "nothing is left on the shelf to roll for"
+			+ " -- stock the Display Case and read it again";
 		return out;
 	}
 	nwiWrite("final", "true");

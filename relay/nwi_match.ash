@@ -104,9 +104,7 @@ string nwiNormal(string text) {
 	out = create_matcher("[^a-z0-9 ]+", out).replace_all(" ");
 	out = create_matcher("\\s+", out).replace_all(" ");
 	out = out.replace_string("  ", " ");
-	// trim
-	while (out.starts_with(" ")) out = out.substring(1);
-	while (out.ends_with(" ")) out = out.substring(0, out.length() - 1);
+	out = nwiTrim(out);
 	if (out.starts_with("the ")) out = out.substring(4);
 	if (out.starts_with("a ")) out = out.substring(2);
 	if (out.starts_with("an ")) out = out.substring(3);
@@ -340,6 +338,24 @@ nwi_match nwiMatch(string said, nwi_prize [item] shelf) {
 // CAPPED, because the caller cannot promise a short list: a player who sends
 // one letter can match a whole shelf, and forty names is four private messages
 // nobody reads.
+// THE SAME, WITH "and" -- for a list of things that are all true at once (the
+// entries that failed) rather than a list of guesses (the near misses). Same
+// cap, same reason.
+string nwiAndList(string [int] names) {
+	int n = count(names);
+	if (n == 0) return "";
+	int show = n > 6 ? 6 : n;
+	string list = "";
+	foreach i, name in names {
+		if (i >= show) break;
+		if (list == "") list = "\"" + name + "\"";
+		else if (i == show - 1 && n == show) list = list + " and \"" + name + "\"";
+		else list = list + ", \"" + name + "\"";
+	}
+	if (n > show) list = list + " and " + (n - show) + " more";
+	return list;
+}
+
 string nwiOrList(string [int] names) {
 	int n = count(names);
 	if (n == 0) return "";
@@ -407,6 +423,15 @@ string nwiPickRefusal(nwi_match got, int onShelf) {
 // close` are the same three cases nwiPickRefusal() answers, decided the same
 // way off the same nwi_match; only the words differ, and they differ because
 // the remedy does -- there, send one name; here, send the list again.
+// AND THE SAME, WHEN MORE THAN ONE ENTRY FAILED. Separate from the one below
+// rather than a fourth branch inside it, because with several failures there
+// is nothing useful to say about near misses: they would be about one of the
+// failed entries and silent about the rest, which reads as the script having
+// only noticed one.
+string nwiListRefusalMany(string [int] bad) {
+	return nwiFill(nwiSayEwiListRefusedMany(), "words", nwiAndList(bad));
+}
+
 string nwiListRefusal(nwi_match got, int onShelf, string words) {
 	string line;
 	if (count(got.several) > 1) {
@@ -454,24 +479,19 @@ record nwi_listread {
 	boolean ok;
 	int [int] ids;      // resolved, deduplicated, best first
 	string named;       // their names in that order, for reading back
-	string failed;      // the entry that could not be read, as they typed it
+	string failed;      // the FIRST entry that could not be read, as typed
 	nwi_match near;     // what the matcher made of that entry
+	string [int] bad;   // every entry that could not be read, in order
 };
-
-// NOT MY_NAME'S JOB TO TIDY: trimmed here because a comma list is typed by a
-// person and "a, b ,c" is what people type.
-string nwiTrim(string text) {
-	string out = text;
-	while (out.starts_with(" ")) out = out.substring(1);
-	while (out.ends_with(" ")) out = out.substring(0, out.length() - 1);
-	return out;
-}
 
 nwi_listread nwiReadList(string said, nwi_prize [item] shelf) {
 	nwi_listread out;
 	boolean [int] seen;
 	int n = 0;
 	foreach i, piece in said.split_string(",") {
+		// NOT MY_NAME'S JOB TO TIDY: trimmed because a comma list is typed
+		// by a person and "a, b ,c" is what people type. nwiTrim() is in
+		// nwi_prefs.ash now -- four files had their own copy.
 		string want = nwiTrim(piece);
 		// A TRAILING COMMA IS NOT AN ENTRY. "a, b," and "a,,b" are both things
 		// people send, and refusing a list over an empty piece would be
@@ -490,9 +510,33 @@ nwi_listread nwiReadList(string said, nwi_prize [item] shelf) {
 			// but a half-filled list in a field named `ids` is the exact
 			// confusion the all-or-nothing rule exists to prevent, and the
 			// next reader of this record will not be the one who wrote it.
+			// EVERY ENTRY THAT FAILED, not the first one. The whole list is
+			// discarded either way, so reading to the end costs one loop and
+			// saves a player with three bad entries from learning about them
+			// one round trip at a time -- which the refusal made worse by
+			// saying "with that one fixed".
+			// EVERY ENTRY THAT FAILED, not the first one. The whole list is
+			// discarded either way, so reading to the end costs one loop and
+			// saves a player with three bad entries from learning about them
+			// one round trip at a time -- which the refusal made worse by
+			// telling them to fix "that one".
+			//
+			// `failed` STAYS THE FIRST, so the near misses beside it are
+			// about the entry it names; `bad` carries them all, and the
+			// refusal reads from whichever fits. See nwiListRefusal().
 			nwi_listread no;
 			no.failed = want;
 			no.near = got;
+			no.bad[0] = want;
+			int b = 1;
+			foreach j, rest in said.split_string(",") {
+				if (j <= i) continue;
+				string more = nwiTrim(rest);
+				if (more == "") continue;
+				if (nwiMatch(more, shelf).what != $item[none]) continue;
+				no.bad[b] = more;
+				b = b + 1;
+			}
 			return no;
 		}
 		int id = got.what.to_int();

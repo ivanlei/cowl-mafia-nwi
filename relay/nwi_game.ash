@@ -233,9 +233,7 @@ string [int] nwiGameIds() {
 	string [int] out;
 	boolean [string] seen;
 	foreach i, raw in file_to_array(NWI_INDEX) {
-		string id = raw;
-		while (id.starts_with(" ")) id = id.substring(1);
-		while (id.ends_with(" ")) id = id.substring(0, id.length() - 1);
+		string id = nwiTrim(raw);
 		if (id == "") continue;
 		if (seen contains id) continue;
 		seen[id] = true;
@@ -357,10 +355,14 @@ nwi_player [string] nwiPlayers() {
 	return nwiPlayers(nwiRead());
 }
 
-boolean nwiIsPlayer(string player) {
-	nwi_player [string] all = nwiPlayers();
+boolean nwiIsPlayerIn(string [string] rows, string player) {
+	nwi_player [string] all = nwiPlayers(rows);
 	string key = player.to_lower_case();
 	return (all contains key) && all[key].state == "in";
+}
+
+boolean nwiIsPlayer(string player) {
+	return nwiIsPlayerIn(nwiRead(), player);
 }
 
 // Returns false when they did not join, so the caller knows whether to say

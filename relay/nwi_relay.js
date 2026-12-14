@@ -200,7 +200,8 @@
 	// tests/nwi_relay.test.js against nwi_api.ash's own switch for the reason
 	// REMOVABLE and ANNOUNCEABLE are pinned: a typo here is a button that
 	// answers "unknown move" and nothing else.
-	var EWI_MOVES = ['ewiround', 'ewiaward', 'ewiroll', 'ewireveal', 'ewifinal'];
+	var EWI_MOVES = ['ewiround', 'ewiaward', 'ewiroll', 'ewireveal', 'ewifinal',
+		'ewiunwin'];
 
 	function stageOf(phase, mode) {
 		var base = STAGES[phase] || STAGES.idle;
@@ -422,10 +423,20 @@
 	// ordinary rather than an error, and "next in -47s" is the kind of thing
 	// that only ever shows up in front of somebody. The same rule countdown()
 	// keeps for signups.
+	// FOR A QUEUE OF LINES, which is what completeDue is: "next in 12s" is
+	// about the next of several. A die is one thing and lands once, so it
+	// takes its own words -- the roll rows read "rolling 1d3, next in 45s",
+	// which sounds like a second roll is queued behind it.
 	function nextIn(due, now) {
 		if (!due) return ', next one now';
 		var left = due - now;
 		return left > 0 ? ', next in ' + left + 's' : ', next one now';
+	}
+
+	function landsIn(due, now) {
+		if (!due) return ', landing now';
+		var left = due - now;
+		return left > 0 ? ', landing in ' + left + 's' : ', landing now';
 	}
 
 
@@ -544,10 +555,25 @@
 		picks: 'reading the roster and opening the picks…',
 		winners: 'reading the winners out and sending the prizes…',
 		send: 'sending the prize…',
-		kick: 'kicking, and opening their spots…'
+		kick: 'kicking, and opening their spots…',
+		// THE TWO SLOW ONES IN THE OTHER GAME, and they are slow for the same
+		// reason `winners` is: each says a line in the channel AND mails a
+		// prize. They are also the two the room is watching, so a bare
+		// "working…" is at its least helpful exactly here.
+		ewiaward: 'announcing the winner and sending the prize…',
+		ewireveal: 'rolling, announcing the winner and sending the prize…',
+		ewiunwin: 'taking that win back…'
 	};
 
-	function move(what, arg, tries) {
+	// `quiet` IS FOR A MOVE THE PAGE ASKED FOR ITSELF, not one a host pressed.
+	// There is exactly one of those -- the reveal, which goes when the pause
+	// is up whether or not anybody is looking -- and a refusal of it is not
+	// news: with two consoles open, one of them loses that race every time and
+	// read "no roll is waiting" as a red banner, at the loudest moment of the
+	// evening, for something that worked. What the other console did is in the
+	// state that comes back with it, so the host loses nothing by not being
+	// told. A refusal of a move a host actually pressed is still shown.
+	function move(what, arg, tries, quiet) {
 		var left = tries === undefined ? 40 : tries;
 		var may = pressNow(moving, movingStage);
 		if (may === 'refuse') return;
@@ -556,7 +582,7 @@
 			// reason: a page that keeps a press for ever is worse than one
 			// that says it lost it.
 			if (left <= 0) { setStatus('busy -- that press did not go through'); return; }
-			setTimeout(function () { move(what, arg, left - 1); }, 250);
+			setTimeout(function () { move(what, arg, left - 1, quiet); }, 250);
 			return;
 		}
 		moving = true;
@@ -565,6 +591,7 @@
 		ask(what, arg, null, function (answer) {
 			moving = false;
 			movingStage = false;
+			if (quiet && answer && answer.did && !answer.did.ok) answer.did = null;
 			draw(answer);
 		});
 	}
@@ -656,7 +683,7 @@
 			// other round move until the reveal, and the page says why rather
 			// than offering a button that would answer with it.
 			into.appendChild(el('span', 'nwi-label',
-				'rolling for ' + e.rollItem + nextIn(e.rollDue, s.now)));
+				'rolling for ' + e.rollItem + landsIn(e.rollDue, s.now)));
 			return;
 		}
 		if (e.final) return;              // the final round has only its prizes
@@ -1407,15 +1434,43 @@
 			note(body, 'In the hat for ' + e.rollItem + ': '
 				+ (e.rollNames || []).join(', ')
 				+ ' — rolling 1d' + (e.rollNames || []).length
-				+ nextIn(e.rollDue, s.now), 'nwi-warnline');
+				+ landsIn(e.rollDue, s.now), 'nwi-warnline');
 		}
 
 		var inPlay = e.inPlay || [];
 		if (!inPlay.length) {
-			note(body, e.rollDue ? '' : 'Nothing in play — '
-				+ (e.nextRound ? 'open round ' + e.nextRound + '.'
-					: (e.playing ? 'the final round is what is left.'
-						: 'everybody has won something.')));
+			// WHAT TO DO NEXT, AND ONLY WHEN THERE IS SOMETHING TO DO. Two of
+			// these used to name a press that was nowhere on the page:
+			//
+			//   - a record stuck in `tally` (nwiTallyUp's advance failed, and
+			//     it says so in its own note) read "open round 1", and the
+			//     round buttons are drawn in `prizes` alone;
+			//   - a final round with an empty shelf -- which happens with
+			//     fewer prizes than players, the case warned about above and
+			//     deliberately not refused -- read the same thing.
+			//
+			// A host reading an instruction and finding no button to carry it
+			// out has to work out which of them is wrong.
+			var next = '';
+			if (s.phase === 'tally') {
+				next = 'the game is stuck in the tally — see the note above'
+					+ ' the roster; the rounds run from the prizes stage.';
+			} else if (e.rollDue) {
+				next = '';
+			} else if (!e.playing) {
+				next = 'everybody still in the game has won something.';
+			} else if (e.leftovers === 0) {
+				next = countWord(e.playing, 'player') + ' still empty-handed'
+					+ ' and nothing left on the shelf: stock the case and read'
+					+ ' it again, or finish the game.';
+			} else if (e.final) {
+				next = 'the final round is open — press a prize below.';
+			} else if (e.nextRound) {
+				next = 'open round ' + e.nextRound + '.';
+			} else {
+				next = 'the final round is what is left.';
+			}
+			if (next) note(body, 'Nothing in play — ' + next);
 			return;
 		}
 		var table = el('table', 'nwi-table');
@@ -1490,6 +1545,21 @@
 				}));
 			} else {
 				act.appendChild(el('span', 'nwi-quiet', w.sent ? 'not sent' : '—'));
+			}
+			// AND A WAY BACK, while the prize has not gone out. Drawn only in
+			// `prizes` and only on an unsent row, because nwiEwiUnwin()
+			// refuses it anywhere else and a button that cannot work is
+			// worse than no button. It asks first: this is the one press
+			// here that changes who is in the rest of the game.
+			if (s.phase === 'prizes' && !(w.sent && (w.sent.indexOf('ok') === 0
+					|| w.sent.indexOf('dry') === 0))) {
+				act.appendChild(button('Undo', function () {
+					if (!window.confirm('Take ' + w.item + ' back off '
+							+ (w.shown || w.name) + '? They go back into the'
+							+ ' game and it goes back on the shelf. The room'
+							+ ' has already heard the announcement.')) return;
+					move('ewiunwin', String(w.id));
+				}, 'nwi-undo'));
 			}
 			tr.appendChild(act);
 			table.appendChild(tr);
@@ -1813,7 +1883,7 @@
 		if (moving || saying) return;
 		if (!answer.ewi.rollDue) return;
 		if (answer.now < answer.ewi.rollDue) return;
-		move('ewireveal');
+		move('ewireveal', null, undefined, true);
 	}
 
 	function drawSaid(s) {
@@ -2026,7 +2096,15 @@
 		 ['nwiTypoMax', 'Letters a pick may be wrong (0 = exact only)', String(s.typoMax)],
 		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)],
 		 ['nwiRollPauseSeconds',
-			'Everybody Wins It: pause before a roll (seconds)',
+			// THE FLOOR AND THE MID-PAUSE RULE, both in the label, because
+			// the field is the one a host reaches for mid-game: 0 does not
+			// mean "no pause" (nwiRollPauseSeconds() floors it at 1), and the
+			// due moment is this value added to the moment the tie was
+			// announced, so changing it while a roll is waiting moves that
+			// roll -- forward, and possibly into the past, which lands the
+			// die on the console's next poll.
+			'Everybody Wins It: pause before a roll (seconds, least 1;'
+				+ ' changing it moves a roll already waiting)',
 			String(s.rollPause)]
 		].forEach(function (row) {
 			var wrap = el('label', 'nwi-setting');

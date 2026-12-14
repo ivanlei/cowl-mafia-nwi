@@ -639,7 +639,7 @@ const api = require('fs').readFileSync(
 const dispatched = (api.match(/case "([a-z]+)":/g) || [])
 	.map((m) => m.replace(/^case "|":$/g, ''));
 
-check('five round moves', nwi.EWI_MOVES.length, 5);
+check('six round moves', nwi.EWI_MOVES.length, 6);
 check('and the server answers every one',
 	nwi.EWI_MOVES.filter((m) => dispatched.indexOf(m) === -1), []);
 
