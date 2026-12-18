@@ -47,10 +47,40 @@
 	// headed "Picks closed" had to work out for themselves that those were the
 	// same thing. Two of them did not match and both are below.
 	//
-	// THE ONE QUESTION A MOVE IN THE TABLE ASKS. Written once because it is
-	// offered from two stages and the two must ask the same thing; the host's
-	// own words for what they are agreeing to.
-	var COMPLETE_CONFIRM = 'Are you sure you want to let the script complete game?';
+	// --- The three ways of reading the result out ---------------------------
+	//
+	// WHAT WAS WRONG WITH THE OLD ROW. `prizes` offered four presses, TWO of
+	// which read the winners out -- the bulk line, and a button called "Complete
+	// game" that read every loser, then every winner, then thanked the room --
+	// and the only way to read the losers was the one whose label mentioned
+	// neither reading nor losers. Three of the four were endings. COwliCK,
+	// 2026-12-18: "the host sometimes wants to just let automation read out the
+	// results and end the game. it's confusing what to push."
+	//
+	// SO EVERY LABEL NAMES WHAT IT SAYS TO THE ROOM, and no two of them say the
+	// same thing. SLOW and FAST both read the winners, which is why the
+	// difference is the first thing in the name rather than a nuance in it.
+	//
+	// `counts` IS WHICH LIST THE BUTTON IS ABOUT, and drawMoves() puts the
+	// number still to say into the label -- which is also the host's answer to
+	// "have I done this one already".
+	//
+	// `needs` IS WHETHER IT IS DRAWN AT ALL. The rule is drawEwiRound()'s: a
+	// button that cannot work is worse than no button. The two scripted reads
+	// need something left to say, because the server refuses them otherwise.
+	// FAST does not -- it is also the way leftover prizes go out and the way a
+	// game closes, so it stays on the row for a host who read every winner out
+	// in their own words, and nwiSendPrize() refusing a second send to the same
+	// winner is what makes pressing it again safe. That was the old button's
+	// whole reason to exist and it has not changed.
+	var READS = [
+		{ to: 'readlosers', counts: 'losers', needs: 'losers',
+			label: 'Read Losers' },
+		{ to: 'readwinners', counts: 'winners', needs: 'winners',
+			label: 'Read Winners (SLOW)' },
+		{ to: 'winners', counts: 'winners', needs: 'anyWinner',
+			label: 'Read Winners (FAST)' }
+	];
 
 	// idle AND done KEEP THEIR PLAIN ENGLISH. Those two stage names are
 	// internal words rather than anything a host would say, and "Idle" and
@@ -96,41 +126,25 @@
 			],
 			out: { to: 'tally', label: 'Close the picks' }
 		},
+		// THE TWO READING STAGES SAY THE SAME THING, because the server takes
+		// the same moves from both. `tally` is where the host closes the picks
+		// and starts reading; `prizes` is where they are once anything has been
+		// read out. A button offered in one and not the other was how a host
+		// ended up pressing the wrong one -- and the reads below are drawn off
+		// what is left to say, so the stage a game is in decides nothing a
+		// count does not.
 		tally: {
 			// WAS "Picks closed", which named the stage that had just ENDED.
 			// Worse, `closed` above is already "Signups closed", so two
 			// different stages both read as "<something> closed" and the one
 			// the game was actually in was the one not named.
 			title: 'The tally',
-			// COMPLETE GAME IS A MOVE AND NOT THE WAY OUT, in both stages that
-			// offer it. The way out is the host's own next step, and it stays
-			// where it is: this one is the host handing the rest of the game
-			// over, which is a different kind of decision and belongs with the
-			// other things that are not simply "what comes next".
-			//
-			// It does advance the game, which no other entry in a `moves` list
-			// does -- all the way to `done`, in its own time. That is what the
-			// confirm is for.
-			moves: [{ to: 'complete', label: 'Complete game', warn: true,
-				confirm: COMPLETE_CONFIRM }],
-			out: { to: 'winners', label: 'Read the winners out and send the prizes' }
+			moves: READS,
+			out: { to: 'finish', label: 'Finish the game' }
 		},
 		prizes: {
 			title: 'Sending prizes',
-			// Pressing it again re-reads the list and sends whatever is still
-			// owed -- nwiSendPrize() refuses a second send to the same winner,
-			// so this is the way back from a request that stopped halfway.
-			//
-			// AND HERE TOO, because the losers and the thank-you are the
-			// script's to say whether or not the host read the winners out
-			// themselves. A winner they have not ticked WILL be read again:
-			// that is what the tick is for, and pressing this after doing it by
-			// hand is the host saying the rest is the script's.
-			moves: [
-				{ to: 'winners', label: 'Read them out again and send any left' },
-				{ to: 'complete', label: 'Complete game', warn: true,
-					confirm: COMPLETE_CONFIRM }
-			],
+			moves: READS,
 			out: { to: 'finish', label: 'Finish the game' }
 		},
 		done: {
@@ -149,12 +163,18 @@
 	// passes straight through (see nwiTallyUp()), and `prizes` is where every
 	// round happens.
 	//
-	// WHAT IS NOT HERE IS THE POINT AS MUCH AS WHAT IS. `winners` and
-	// `complete` are gone from `prizes`, because the server refuses both in
-	// this game -- a button offering a move the server refuses is a button
-	// that does nothing and says nothing. The round's own buttons are not here
+	// WHAT IS NOT HERE IS THE POINT AS MUCH AS WHAT IS. None of the three reads
+	// -- `winners`, `readlosers`, `readwinners` -- is here, in either stage,
+	// because the server refuses all of them in this game: nwiWinners() and
+	// nwiCompleteScoped() each answer "Everybody Wins It is finished a round at
+	// a time". A button offering a move the server refuses is a button that
+	// does nothing and says nothing. The round's own buttons are not here
 	// either: which prize is in play is a fact about the record, not about the
 	// stage, so they are drawn from the state in drawEwiMoves().
+	//
+	// AN EMPTY `moves` RATHER THAN NO KEY, in both stages, for that reason --
+	// stageOf() falls back to the base stage's moves when an overlay leaves
+	// them out, and the base stages are where the reads live.
 	var EWI_STAGES = {
 		picks: {
 			title: 'Lists are open',
@@ -415,7 +435,7 @@
 
 	// WHEN THE SCRIPTED FINISH SAYS ITS NEXT LINE, as a tail on the status
 	// line. Nought is a run that has just been started and has not said
-	// anything yet -- see nwiComplete(), which writes the timestamp as nought
+	// anything yet -- see nwiCompleteScoped(), which writes the timestamp as nought
 	// so the first line goes at once rather than thirty seconds later.
 	//
 	// IT NEVER COUNTS BACKWARDS. The page polls every three seconds and about
@@ -503,7 +523,7 @@
 			EWI_STAGES: EWI_STAGES, EWI_MOVES: EWI_MOVES,
 			REMOVABLE: REMOVABLE, canRemove: canRemove,
 			ANNOUNCEABLE: ANNOUNCEABLE, canAnnounce: canAnnounce,
-			COMPLETE_CONFIRM: COMPLETE_CONFIRM,
+			READS: READS, stillToRead: stillToRead, prizesOwed: prizesOwed,
 			countdown: countdown, warningLabel: warningLabel, nextIn: nextIn,
 			CHANNELS: CHANNELS, typingIn: typingIn, pressNow: pressNow,
 			toSay: toSay, notYetHeld: notYetHeld,
@@ -657,8 +677,16 @@
 	// two things that decide what gets said next, so the status cannot disagree
 	// with what actually happens.
 	function drawRunning(into, s) {
+		// WHICH READ IS GOING, in the words of the button that started it. It
+		// said "The script is finishing the game" for both, which over a losers
+		// run was wrong twice: it is not finishing, and the game stays open
+		// afterwards. An empty scope is a run started by the Complete game
+		// button that no longer exists -- see NWI_SCOPE_ALL in nwi_game.ash.
+		var what = s.completeScope === 'losers' ? 'Reading the losers out'
+			: (s.completeScope === 'winners' ? 'Reading the winners out'
+				: 'The script is finishing the game');
 		into.appendChild(el('span', 'nwi-label',
-			'The script is finishing the game — '
+			what + ' — '
 				+ countWord(s.completeLeft || 0, 'line') + ' to say'
 				+ nextIn(s.completeDue, s.now)));
 		into.appendChild(button('Stop', function () {
@@ -711,6 +739,23 @@
 		}
 	}
 
+	// HOW MANY LINES A READ STILL OWES THE ROOM, counted on the page off the two
+	// boxes that are already drawn on it.
+	//
+	// NOT A FIELD FROM THE SERVER, deliberately. `completeLeft` is counted in
+	// the scope of the run that is GOING, which is nought when nothing is, and
+	// these numbers are needed before anything has started. The server counts
+	// the same two lists the same way (nwiCompleteLeft, through nwiScopeSays),
+	// and the rows carrying `announced` are the same rows both are reading --
+	// so a disagreement would mean the page and the record disagree about the
+	// tally, which is a bigger problem than a label.
+	function stillToRead(s, which) {
+		var rows = which === 'losers' ? (s.contested || []) : (s.winners || []);
+		var n = 0;
+		rows.forEach(function (r) { if (!r.announced) n = n + 1; });
+		return n;
+	}
+
 	function drawMoves(into, s) {
 		var stage = stageOf(s.phase, s.mode);
 		// `prizes` ONLY, and not `tally`. Closing the lists advances straight
@@ -737,6 +782,17 @@
 				if (!which) return;          // none due: no button at all
 				label = which;
 			}
+			// A READ SAYS HOW MUCH IT HAS TO SAY, and is not drawn when it has
+			// nothing. See READS for which of the three needs what.
+			if (m.counts) {
+				var leftToSay = stillToRead(s, m.counts);
+				if (m.needs === 'anyWinner') {
+					if (!s.winners.length) return;
+				} else if (!leftToSay) {
+					return;
+				}
+				if (leftToSay) label = label + ' (' + leftToSay + ')';
+			}
 			into.appendChild(button(label, function () {
 				// THE QUESTION IS A PROPERTY OF THE MOVE, not another branch
 				// here. Two presses on this page ask before they run -- this
@@ -747,6 +803,19 @@
 				move(m.to);
 			}, m.warn ? 'nwi-careful' : ''));
 		});
+
+		// HOW FAR APART THE SLOW READ SAYS ITS LINES, where the host can see it
+		// before they press anything.
+		//
+		// A LABEL AND NOT A FIELD, for the reason written on the signups row
+		// below: a field here is wiped by the three-second repaint, which has
+		// already happened once on this page. The number is a setting, so this
+		// reads it and the Settings box edits it.
+		if (stage.moves === READS && stillToRead(s, 'winners')
+				&& !s.completing) {
+			into.appendChild(el('span', 'nwi-label', 'SLOW reads one line every '
+				+ countWord(s.completeGap || 30, 'second')));
+		}
 
 		var out = stage.out;
 		if (out) {
@@ -782,12 +851,45 @@
 		}
 
 		if (s.phase !== 'idle' && s.phase !== 'done') {
-			into.appendChild(button('Abandon', function () {
-				if (window.confirm('Abandon this game? Nothing is sent and nothing is undone.')) {
-					move('abort');
-				}
+			// IT ASKS ABOUT THE PEOPLE, not about the game. "Nothing is sent and
+			// nothing is undone" is true of every stage and tells a host at the
+			// end of one nothing they need: what they are about to decide is
+			// whether somebody who has been told in front of a room that they
+			// won something goes home without it. So the question names them
+			// and is only asked when there are any -- COwliCK, 2026-12-18:
+			// "this button should ask to confirm if there are players who
+			// haven't received their prize."
+			var owed = prizesOwed(s);
+			into.appendChild(button('Abort Game', function () {
+				if (owed && !window.confirm(countWord(owed, 'winner')
+						+ ' ' + (owed === 1 ? 'has' : 'have') + ' not had'
+						+ ' their prize. Abort the game anyway? Nothing more is'
+						+ ' announced and nothing more is sent.')) return;
+				move('abort');
 			}, 'nwi-careful nwi-quiet'));
 		}
+	}
+
+	// WHO IS STILL OWED A PRIZE, off the same four-way read of `sent` that the
+	// Winners box draws its own state from: anything that is not an `ok` or a
+	// `dry` is a prize that has not gone out. A winner with no `sent` row at all
+	// is owed one too, which is the commonest case of all -- it is what every
+	// winner looks like before the host presses anything.
+	//
+	// BOTH GAMES, off whichever list holds this one's winners. Everybody Wins
+	// It keeps its own (`ewi.won`, a prize at a time as the rounds run) and
+	// Abort is drawn in every stage of both, so reading only the Nobody Wants
+	// It tally would ask nothing at all on the game where the host has just
+	// announced eleven winners by hand.
+	function prizesOwed(s) {
+		var won = s.mode === 'ewi' ? ((s.ewi && s.ewi.won) || []) : (s.winners || []);
+		var n = 0;
+		won.forEach(function (w) {
+			if (w.sent && (w.sent.indexOf('ok') === 0
+				|| w.sent.indexOf('dry') === 0)) return;
+			n = n + 1;
+		});
+		return n;
 	}
 
 	// --- A name the host types -----------------------------------------------
@@ -2095,6 +2197,15 @@
 			String(s.nudgeAfter)],
 		 ['nwiTypoMax', 'Letters a pick may be wrong (0 = exact only)', String(s.typoMax)],
 		 ['nwiNearCount', 'Suggestions on a rejection', String(s.nearCount)],
+		 ['nwiCompleteGapSeconds',
+			// THE N IN THE BUTTONS. The row beside Read Losers and Read
+			// Winners (SLOW) shows this number but cannot edit it -- a field
+			// there is wiped by the three-second repaint -- so this is where
+			// it is changed, and the label says which presses it governs. The
+			// floor is stated for nwiRollPauseSeconds()' reason below: 0 does
+			// not mean "no pause".
+			'Pause between the lines of a slow read (seconds, least 1)',
+			String(s.completeGap)],
 		 ['nwiRollPauseSeconds',
 			// THE FLOOR AND THE MID-PAUSE RULE, both in the label, because
 			// the field is the one a host reaches for mid-game: 0 does not
