@@ -122,6 +122,9 @@ if (pub && mine && ChatPoller.messageAlreadySeen(recipient, content, localLastSe
 
 — and that is de-duplication, not a filter. `ChatManager.processMessage()` has
 no own-name test for a public channel at all, so what survives is handed to the
-chatbot script like anybody else's line. Measured on a real install on
-2026-12-18: of 25,211 logged messages, 1,161 were the host's own, across clan,
-talkie, games, hobopolis, valhalla and the rest, plus 22 private.
+chatbot script like anybody else's line.
+
+Confirmed on a real install on 2026-12-18, in two ways: a chatbot's own log of
+what it was handed contains plenty of the host's own public lines, and a line
+said with one proclamation active came out decorated while the next, said
+after a switch, came out plain.
