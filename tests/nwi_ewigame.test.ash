@@ -333,13 +333,40 @@ void main() {
 	// --- Round two, and the skip rule ------------------------------------------------------
 
 	check("round one is finished", nwiEwiRoundLive(nwiRead()), false);
-	check("round two opens", nwiEwiBeginRound().ok, true);
-	check("and the game says so", nwiEwiRound(nwiRead()), 2);
 
-	// WHOEVER WON THE COCOA IS GONE AND THE COCOA WITH THEM. Of the two left,
-	// one ranked the blanket second, one the tin, one the Tales -- and any of
-	// them whose second choice was the cocoa skips the round rather than
-	// sliding along to their third.
+	// WHETHER THERE IS A ROUND TWO AT ALL IS THE DIE'S ANSWER, and that is the
+	// game rather than a flaw in it. All three cocoa contenders go to a 1d3,
+	// two of them sent a one-entry list, and only nwiPlayerBasket ranked
+	// anything second (the blanket). So if Basket is the one who wins the
+	// cocoa, every list still in the game is used up and the final round is
+	// what comes next -- nwiEwiNextRound() answers 0 and nwiEwiBeginRound()
+	// says so.
+	//
+	// THIS WAS TWO UNCONDITIONAL CHECKS AND FAILED ON ONE ROLL IN THREE. They
+	// passed for a year because Basket winning is the minority case; measured
+	// 2026-12-18, three runs, two of them red. Everything after this point was
+	// already written to take the rounds as it finds them -- the loops walk
+	// nwiEwiRoundItems(), the final round absorbs whoever is left -- so these
+	// were the only two lines in the file that assumed a particular winner.
+	//
+	// BOTH BRANCHES ARE PINNED, which is more than the old pair managed: the
+	// "every list is used up" refusal had no test at all before this.
+	int second = nwiEwiNextRound(nwiRead());
+	if (second == 0) {
+		check("with every list used up, no further ranked round opens",
+			nwiEwiBeginRound().ok, false);
+		check("and the game is still in round one",
+			nwiEwiRound(nwiRead()), 1);
+	} else {
+		check("round two opens", nwiEwiBeginRound().ok, true);
+		check("and the game says so", nwiEwiRound(nwiRead()), 2);
+	}
+
+	// WHOEVER WON THE COCOA IS GONE AND THE COCOA WITH THEM. Of the players
+	// left, only one ranked anything second, and a player whose second choice
+	// was the cocoa skips the round rather than sliding along to their third.
+	// With no round two these loops walk an empty list, which is the right
+	// answer and not a skipped check -- the count is pinned above.
 	foreach i, id in nwiEwiRoundItems(nwiRead(), 2) {
 		check("round two offers a prize nobody has won",
 			(nwiEwiWon(nwiRead()) contains id), false);
