@@ -530,6 +530,57 @@ you turn it off. There is a daily ceiling available too, `nwiDailySendCap`, but
 it is off by default: one that fires mid-game stops a nudge or cuts a roster in
 half, which is worse than what it prevents.
 
+## Rotating your name proclamation
+
+A **proclamation** is an item that decorates your name in chat and on your
+character sheet. You can own several and switch between them from the cog
+beside your name on your character sheet. This will do the switching for you,
+so an evening of hosting is not spent wearing the same one.
+
+Turn it on in **Settings** on the console — *"Move my name proclamation on each
+time I say anything"* — or with `nwi proclaim on` in the gCLI. It is off until
+you do.
+
+**It covers everything you say**, not just this script's announcements. The
+chat you type in the relay browser, mafia's own chat window, the gCLI and the
+game's own channel lines all end up in the same place inside KoLmafia, so the
+one hook catches the lot. You do not have to be running a game.
+
+**`nwi proclaim`** lists what you own, which one is active, and how many turns
+the cycle has:
+
+```
+  0  (the plain name)
+  1  Fiery -- This name is on fire.   <-- active
+nwi: rotation is ON, the plain name is in the cycle, so there are 2 turns in it
+```
+
+It reads your character sheet fresh each time, so a proclamation you have just
+bought shows up without anything else being done. `nwi proclaim next` moves it
+on once by hand.
+
+### Two things to know
+
+**The switch happens after a line, not before it.** There is no hook on a chat
+send — KoLmafia answers a chat request and returns before anything could get in
+front of it — so what this does is move the setting on *once a line has gone*,
+leaving the next one different. In a room that looks like what you asked for:
+no two consecutive lines alike. But the first line after you turn it on wears
+whatever was already set, and if you want a particular one for a particular
+line, set it yourself and leave this off.
+
+**With one proclamation, the cycle is that one and the plain name.** Which is
+why *"...and let the plain name be one of the turns"* starts ticked: with it
+off and only one owned there is nothing to rotate between, and the console says
+so under the ticks rather than leaving you to wonder. Once you own two, turning
+it off is what stops your name going plain every other line.
+
+Nothing here is said in chat and nothing here sends anything. Switching a
+proclamation is one request to your own character sheet, and every line this
+script says is already paced — two seconds apart for a private message, thirty
+for a slow read — so the rotation goes at whatever rate you were already
+talking.
+
 ## Development
 
 ```

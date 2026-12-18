@@ -205,6 +205,22 @@ nwi_proclamation [int] nwiProclaimCycle() {
 	return nwiProclaimEligible(nwiProclaimOwned(), nwiProclaimIncludesNone());
 }
 
+// HOW MANY TURNS THE CYCLE HAS, FROM THE CACHE ALONE AND NEVER FROM KoL.
+//
+// nwiProclaimCycle() above will fetch charsheet.php when the cache is empty,
+// which is right for the gCLI and for a rotation about to happen, and quite
+// wrong for the console -- which asks for the whole of the game's state every
+// three seconds. A page poll must never become a page fetch.
+//
+// SO AN EMPTY CACHE ANSWERS -1, "not known", rather than 0, "nothing to
+// rotate between". The console draws a warning off this and a warning about
+// something unknown is worse than none.
+int nwiProclaimTurnsCached() {
+	nwi_proclamation [int] cached = nwiProclaimUnpack(get_property(NWI_PROCLAIM_LIST_PREF));
+	if (count(cached) == 0) return -1;
+	return count(nwiProclaimEligible(cached, nwiProclaimIncludesNone()));
+}
+
 // --- Moving it on --------------------------------------------------------------
 
 // THE SWITCH, AND THEN THE PROOF. KoL answers the POST with the character

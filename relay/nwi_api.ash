@@ -67,6 +67,13 @@ void nwiStateJson(buffer out) {
 	out.append(",\"nickCommandOn\":" + (nwiNickCommandOn() ? "true" : "false"));
 	out.append(",\"nickCommand\":" + nwiQuote(nwiNickCommand()));
 	out.append(",\"shelfCommandOn\":" + (nwiShelfCommandOn() ? "true" : "false"));
+	// THE ROTATION'S TWO SETTINGS, and how many turns the cycle has -- off the
+	// cache only, because this runs on the console's three-second poll and
+	// nwiProclaimTurnsCached() is the reader that cannot become a page fetch.
+	// -1 means the cache is empty and the count is not known.
+	out.append(",\"proclaimOn\":" + (nwiProclaimOn() ? "true" : "false"));
+	out.append(",\"proclaimNone\":" + (nwiProclaimIncludesNone() ? "true" : "false"));
+	out.append(",\"proclaimTurns\":" + nwiProclaimTurnsCached());
 	out.append(",\"shelfCommand\":" + nwiQuote(nwiShelfCommand()));
 	out.append(",\"announceEvery\":" + nwiAnnounceEvery());
 	// A FIELD A CHANNEL rather than a list, so the page can draw a tick for
@@ -726,7 +733,8 @@ void main() {
 			|| name == "nwiAnnounceEvery" || name == "nwiSignupMinutes"
 			|| name == "nwiNudgeAfterMinutes" || name == "nwiTypoMax"
 			|| name == "nwiNearCount" || name == "nwiNickCommandOn"
-			|| name == "nwiShelfCommandOn") {
+			|| name == "nwiShelfCommandOn"
+			|| name == "nwiProclaimRotate" || name == "nwiProclaimNone") {
 			set_property(name, value);
 			move.ok = true;
 			move.note = name + " = " + value;
