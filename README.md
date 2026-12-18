@@ -110,12 +110,16 @@ Two of those reasons are worth knowing before they happen:
   shelf now counts how many are in that state and tells you while you are
   still standing at the case.
 
-**And finishes the game, if you let it.** See
-[Letting it finish](#letting-it-finish) below. Once the story is told, what is
-left is a sequence rather than a decision, and **Complete game** hands it over:
-a prize nobody got every thirty seconds, then every winner with their prize
-behind them, then a thank-you, then the game closes. Anything you announced
-yourself is ticked off and not said again.
+**And finishes the game.** Reading the winners out is the end of the evening:
+once every prize that can go out has gone out, it says the thank-you and closes
+the game. There is nothing left to press afterwards and nothing is lost by it —
+a winner it could not send to keeps the game open, with their row and their
+button, so the one case where you still have work to do is the one case where it
+does not close.
+
+That is true of **both** winner buttons, which is worth knowing if your habit is
+to read the winners out first and tell the story afterwards: read the losers
+first. See [Letting it finish](#letting-it-finish) below.
 
 ## What it does not do
 
@@ -123,11 +127,11 @@ It does not write the reveal. **Every step from one stage to the next is
 yours**, because you are the one who knows whether the shelf is stocked,
 whether the stragglers have had long enough, and whether the story is ready.
 
-Two things are not, and both are things you switch on. The warning ladder runs
-on a clock inside signups, and closes them when their time is up unless
-`nwiAutoClose` is off. And the end of a game is a sequence rather than a
-decision, so **Complete game** will read it out for you — after you have pressed
-that button and agreed to the question it asks.
+Two things are not, and both are things you press. The warning ladder runs on a
+clock inside signups, and closes them when their time is up unless `nwiAutoClose`
+is off. And the end of a game is a sequence rather than a decision, so the three
+reading buttons will read it out for you — once you have pressed one, and each
+says in its label exactly what it is about to say to the room.
 
 ## The other game: Everybody Wins It
 
@@ -204,9 +208,10 @@ players, everybody wins something**, and the console says so while you are
 still stocking the case if that is not true yet.
 
 Nothing is pressed for you and nothing is announced that you did not press, as
-in the other game. **Complete game** is the one thing missing: it reads a
-Nobody Wants It tally out, and this game has no such moment — its reveal *is*
-the giving out, a press at a time. **Finish the game** closes it as usual.
+in the other game. **The three reading buttons are the one thing missing**: all
+of them read a Nobody Wants It tally out, and this game has no such moment — its
+reveal *is* the giving out, a press at a time. **Finish the game** closes it as
+usual, and **Abort Game** drops it.
 
 A whole game of it, played against itself with five players and five prizes,
 is `tests/nwi_ewigame.test.ash` — worth running after any change to the rounds,
@@ -308,19 +313,34 @@ by the winners button or by the finish, and **the prize still goes out**:
 being announced is a fact about the announcement, not about what anybody is
 owed.
 
-**Complete game** is in the tally and in sending prizes, and asks before it
-runs. After that the script has the game:
+**Three buttons read it out**, in the tally and in sending prizes, and each one
+says in its own label what it will say to the room and how many lines of it are
+left:
 
-1. every prize nobody got that you have not ticked — `<item>: <names>`
-2. every winner you have not ticked — `<item> <name>`, with that player's
-   prize sent once the line has gone out
-3. `Thank you all for playing!`, and the game closes
+- **Read Losers (N)** — every prize nobody got that you have not ticked,
+  `<item>: <names>`, one line every `nwiCompleteGapSeconds` (default thirty).
+  It says no thank-you and **does not close the game**: the winners are still
+  yours to read out, by hand or by one of the next two.
+- **Read Winners (SLOW) (N)** — every winner you have not ticked,
+  `<item> <name>`, at the same pace, each player's prize sent once their line
+  has gone out. Then `Thank you all for playing!`, and the game closes.
+- **Read Winners (FAST)** — the same winners as one or two bulk lines instead of
+  one line each, sent as fast as chat allows (`nwiSendGapSeconds`, default two).
+  Every prize goes out with it. Then the thank-you, and the game closes.
 
-One message every `nwiCompleteGapSeconds`, default thirty. The host's buttons
-for that stage are not drawn while it runs — you handed it over — and in their
-place is what it is doing, how many lines are left, and **Stop**, which leaves
-everything where it is: announced stays announced, sent stays sent, and you
-carry on by hand or press Complete game again.
+**Both winner buttons end the game**, so if you want the collisions read out,
+press Read Losers first. The two together are the whole evening in two presses:
+the story, then the winners.
+
+A button with nothing left to say is not drawn, so what is in front of you is
+what there is still to do. **Read Winners (FAST)** is the exception and stays
+whatever the counts say, because it is also how a prize that failed to send gets
+another go.
+
+While a read is running the host's buttons for that stage are not drawn — you
+handed it over — and in their place is which read it is, how many lines are left,
+and **Stop**, which leaves everything where it is: announced stays announced,
+sent stays sent, and you carry on by hand or press the same button again.
 
 It stops itself if a line cannot be said — the daily cap — rather than marking
 a row as announced that nobody heard.
