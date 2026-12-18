@@ -1193,6 +1193,28 @@ boolean nwiShelfCommandOn() {
 	return nwiPref("nwiShelfCommandOn", "true").to_boolean();
 }
 
+// --- The host's name in chat ----------------------------------------------------
+
+// ROTATING THE HOST'S PROCLAMATION as they speak, so an evening's worth of
+// lines is not all said wearing the same one. The mechanism is in
+// relay/nwi_proclaim.ash; these two are the whole of its configuration.
+//
+// OFF UNTIL THE HOST TURNS IT ON, for the reason the dry run is on: the first
+// thing anybody does with a new install is see what it does, and the cost of
+// finding that out is their own name looking wrong in front of a room.
+boolean nwiProclaimOn() {
+	return nwiPref("nwiProclaimRotate", "false").to_boolean();
+}
+
+// WHETHER THE PLAIN NAME IS ONE OF THE TURNS. COwliCK asked for this as a
+// setting, 2026-12-18, and it defaults to on for a reason that will date: with
+// one proclamation owned, excluding None leaves a cycle of one and nothing
+// ever changes. Once there are two, turning it off is what stops the name
+// going plain every other line.
+boolean nwiProclaimIncludesNone() {
+	return nwiPref("nwiProclaimNone", "true").to_boolean();
+}
+
 // --- Calling yourself something ------------------------------------------------
 
 // What a player types to name themselves: "!nick Birdy". Read before a signup
