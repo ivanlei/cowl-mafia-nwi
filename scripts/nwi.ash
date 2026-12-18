@@ -28,6 +28,13 @@ string nwiHelp() {
 	row("roster", "read the roster back");
 	row("shelf", "read the Display Case shelf -- again, to pick up late prizes");
 	row("shelfmail &lt;player&gt;", "kmail that player the shelf as it is now. No game needed");
+	// THE PROCLAMATION ROWS, here rather than down with the game's moves
+	// because none of them needs a game and none of them disturbs one -- the
+	// same ground `shelfmail` and `testpick` stand on. See
+	// relay/nwi_proclaim.ash.
+	row("proclaim", "list the name proclamations you own and which is active. No game needed");
+	row("proclaim next", "move to the next one by hand, and say why if it cannot");
+	row("proclaim on|off", "whether saying anything moves it on (nwiProclaimRotate)");
 	row("testpick &lt;item&gt;", "what a player saying that would be told. Changes nothing");
 	row("picks", "tell everyone to go and choose");
 	row("nudge", "name whoever has not picked");
@@ -58,6 +65,82 @@ string nwiHelp() {
 	row("abort", "abandon it without finishing");
 	out.append("</table>");
 	return out.to_string();
+}
+
+// --- The proclamation rows -----------------------------------------------------
+
+// WHAT THE HOST OWNS, FROM KoL AND NOT FROM THE CACHE. A host asking this
+// question is usually asking it because they have just bought one, so the
+// cached list is exactly the wrong answer -- it is forgotten first and the
+// reply is whatever charsheet.php says now, which also refills the cache for
+// the rotation.
+void nwiCliProclaimList() {
+	nwiProclaimForget();
+	nwi_proclamation [int] owned = nwiProclaimOwned();
+	if (count(owned) == 0) {
+		print("nwi: could not read the proclamation list -- are you logged in?", "red");
+		return;
+	}
+	foreach i, row in owned {
+		print("  " + row.which + "  "
+			// None is the row with no name. Printed as words rather than as an
+			// empty column, because a blank line in a list reads as a fault.
+			+ (row.name == "" ? "(the plain name)" : row.name)
+			+ (row.blurb == "" ? "" : " -- " + row.blurb)
+			+ (row.active ? "   <-- active" : ""),
+			row.active ? "green" : "black");
+	}
+	// THE TWO SETTINGS WITH THE LIST, because what the list means depends on
+	// them: a host looking at four proclamations wants to know whether the
+	// rotation is even on, and whether the plain name is one of the turns.
+	int turns = count(nwiProclaimCycle());
+	print("nwi: rotation is " + (nwiProclaimOn() ? "ON" : "off")
+		+ ", the plain name is "
+		+ (nwiProclaimIncludesNone() ? "in the cycle" : "out of the cycle")
+		+ ", so there "
+		+ (turns == 1 ? "is 1 turn" : "are " + turns + " turns") + " in it",
+		nwiProclaimOn() && turns < 2 ? "red" : "olive");
+	// A ROTATION THAT CANNOT ROTATE IS WORTH SAYING ONCE, here, where a host is
+	// looking. nwiProclaimTurn() deliberately says nothing at all -- it runs on
+	// the chat script's queue, where a line would arrive detached from anything
+	// the host did.
+	if (nwiProclaimOn() && turns < 2) {
+		print("nwi: nothing to rotate between -- own another proclamation, or"
+			+ " put the plain name in the cycle (nwiProclaimNone)", "red");
+	}
+}
+
+void nwiCliProclaim(string rest) {
+	string asked = rest.to_lower_case();
+	switch (asked) {
+	case "":
+		nwiCliProclaimList();
+		return;
+	case "next":
+		nwi_proclaimed went = nwiProclaimNext();
+		if (!went.ok) {
+			print("nwi: " + (went.why == "" ? "did nothing" : went.why), "red");
+			return;
+		}
+		print("nwi: now wearing "
+			+ (went.name == "" ? "the plain name" : went.name)
+			+ " (" + went.which + ")", "green");
+		return;
+	case "on":
+	case "off":
+		set_property("nwiProclaimRotate", asked == "on" ? "true" : "false");
+		print("nwi: rotation is " + (asked == "on" ? "ON" : "off"), "olive");
+		// ON WITH NOTHING TO ROTATE BETWEEN IS THE ONE CASE WORTH CHECKING
+		// IMMEDIATELY, since the feature then does nothing and says nothing,
+		// and the host has just told it to start.
+		if (asked == "on" && count(nwiProclaimCycle()) < 2) {
+			print("nwi: but there is nothing to rotate between -- `nwi proclaim`"
+				+ " says why", "red");
+		}
+		return;
+	}
+	print("nwi: don't know \"proclaim " + rest + "\". Try `nwi proclaim`,"
+		+ " `nwi proclaim next` or `nwi proclaim on|off`.", "red");
 }
 
 void nwiSayMove(nwi_move move) {
@@ -275,6 +358,12 @@ void main(string ... words) {
 		}
 		nwiMailShelf(rest, mailing.prizes);
 		print("nwi: kmailed " + count(mailing.prizes) + " prizes to " + rest, "green");
+		return;
+	// READS THE CHARACTER SHEET LIVE, keeps no record, needs no game. A host
+	// asking what they own is asking KoL, not this script's cache -- so this
+	// clears it first and the answer is the page's.
+	case "proclaim":
+		nwiCliProclaim(rest);
 		return;
 	case "testpick":
 		if (rest == "") {

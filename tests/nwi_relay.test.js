@@ -783,6 +783,41 @@ check('and say how many they left out', hist.skipped(mixed), 2);
 check('a game from before the modes is read',
 	hist.foldable([{ id: '9', prizes: [] }]).length, 1);
 
+// --- Every setting the page writes is one the server will store ----------------
+//
+// A TICK OR A FIELD WIRED TO A NAME THE `set` ENDPOINT DOES NOT ALLOW IS
+// REFUSED SERVER-SIDE: the control looks fine, moves, and stores nothing, and
+// the only sign is "not a setting this page may change" in a reply nobody
+// reads. The channel rows above pin three of these by hand; this pins all of
+// them, including every one added later.
+//
+// TWO SHAPES, because the box writes settings two ways: setPref('name', ...)
+// for a tick, and a ['name', label, value] row for the table-driven fields.
+// Both are string literals at the call site, which is what makes them
+// readable from here at all.
+const written = []
+	.concat((source.match(/setPref\('(nwi[A-Za-z]+)'/g) || [])
+		.map((m) => m.replace(/^setPref\('|'$/g, '')))
+	.concat((source.match(/\['(nwi[A-Za-z]+)',/g) || [])
+		.map((m) => m.replace(/^\['|',$/g, '')))
+	.filter((n, i, all) => all.indexOf(n) === i);
+
+const allowed = (api.match(/name == "(nwi[A-Za-z]+)"/g) || [])
+	.map((m) => m.replace(/^name == "|"$/g, ''));
+
+check('the page writes some settings', written.length > 0, true);
+check('and the server allows every one it writes',
+	written.filter((n) => allowed.indexOf(n) === -1), []);
+
+// AND THE TWO THE ROTATION ADDED, named here so that dropping either tick from
+// the box fails rather than quietly leaving a setting with no way to change it
+// but the gCLI. COwliCK asked for the second of these specifically,
+// 2026-12-18: whether the plain name is one of the turns.
+check('the rotation is switchable from the page',
+	written.indexOf('nwiProclaimRotate') !== -1, true);
+check('and so is whether the plain name is a turn',
+	written.indexOf('nwiProclaimNone') !== -1, true);
+
 // THE SUMMARY IS THE LAST THING IN THE FILE, and it has to be: `check()` only
 // counts, and nothing reads the count again. Written in the middle, every
 // check below it prints its own FAIL and then exits 0 -- which is exactly what

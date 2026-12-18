@@ -2217,6 +2217,51 @@
 			+ (s.shelfCommand || '!shelf')));
 		body.appendChild(shelfAsk);
 
+		// --- The host's own name -------------------------------------------
+		//
+		// TICKS AND NOT A FIELD, for the reason the whole box exists: these
+		// are settings, not moves, and a move belongs in a stage row where a
+		// host is looking for one. Rotation changes nothing about a game.
+		var nameRotate = el('label', 'nwi-setting');
+		var rotateTick = el('input');
+		rotateTick.type = 'checkbox';
+		rotateTick.checked = !!s.proclaimOn;
+		rotateTick.onchange = function () {
+			setPref('nwiProclaimRotate', rotateTick.checked ? 'true' : 'false');
+		};
+		nameRotate.appendChild(rotateTick);
+		nameRotate.appendChild(el('span', null,
+			' Move my name proclamation on each time I say anything'));
+		body.appendChild(nameRotate);
+
+		var nameNone = el('label', 'nwi-setting');
+		var noneTick = el('input');
+		noneTick.type = 'checkbox';
+		noneTick.checked = !!s.proclaimNone;
+		noneTick.onchange = function () {
+			setPref('nwiProclaimNone', noneTick.checked ? 'true' : 'false');
+		};
+		nameNone.appendChild(noneTick);
+		nameNone.appendChild(el('span', null,
+			' ...and let the plain name be one of the turns'));
+		body.appendChild(nameNone);
+
+		// A ROTATION WITH NOTHING TO ROTATE BETWEEN says so, because it does
+		// nothing and otherwise says nothing: the hook is deliberately silent
+		// (it runs on the chat script's queue, where a line would arrive
+		// detached from anything the host did), so this box is where a host
+		// finds out.
+		//
+		// ONLY WHEN THE COUNT IS KNOWN. proclaimTurns is -1 when the server's
+		// cache is empty, which is not the same as "nothing to rotate
+		// between" -- warning about something unknown is worse than not
+		// warning at all. `nwi proclaim` in the gCLI fills the cache.
+		if (s.proclaimOn && s.proclaimTurns >= 0 && s.proclaimTurns < 2) {
+			body.appendChild(el('div', 'nwi-careful',
+				'Nothing to rotate between: own another proclamation, or let'
+				+ ' the plain name be one of the turns.'));
+		}
+
 		[['nwiShelfName', 'Display Case shelf', s.shelfName],
 		 ['nwiPlayerCap', 'Player cap (0 = unlimited)', String(s.cap)],
 		 ['nwiSignupMinutes', 'Signups run for (minutes)', String(s.signupMinutes)],

@@ -46,6 +46,7 @@
 import <nwi_game.ash>
 import <nwi_match.ash>
 import <nwi_chat.ash>
+import <nwi_proclaim.ash>
 
 // --- Signing up ---------------------------------------------------------------
 
@@ -541,9 +542,28 @@ void nwiBotShelf(string sender) {
 }
 
 void nwiChat(string sender, string message, string channel) {
+	// THE HOST'S OWN LINES FIRST, because every guard below throws them away:
+	// the stage test returns when no game is running, and the sender test
+	// returns on the host's own name. Rotating the proclamation has to happen
+	// when they are chatting about nothing in particular as much as when a
+	// game is on, so it cannot sit behind either.
+	//
+	// EVERY WAY THE HOST SPEAKS ARRIVES HERE. submitnewchat.php from the relay
+	// browser goes ChatSender.sendMessage -> ChatPoller.handleNewChat ->
+	// ChatManager.processMessages -> processMessage -> processCommand ->
+	// invokeChatScript, and mafia's own chat window and the CLI reach
+	// processMessages the same way. processMessage has no self-filter for a
+	// public channel, so the host's own lines are handed over like anybody
+	// else's -- which includes the announcements this script makes, since the
+	// console posts those to submitnewchat.php as well. One hook covers the
+	// lot, and nothing has to intercept a send: a relay override cannot
+	// anyway, because RelayRequest.run() answers a chat request and returns
+	// before it ever considers an override.
+	nwiProclaimTurn(sender);
+
 	// Cheapest tests first, and in this order: the common case by a long way
-	// is a channel message during no game at all, and it must cost one
-	// preference read.
+	// is a channel message during no game at all, and it must cost two
+	// preference reads -- the rotation's own switch, read above, and this one.
 	string stage = nwiPhase();
 	if (stage == "idle" || stage == "done") return;
 	// PRIVATE MESSAGES ONLY. KoLmafia hands a chatbot script PMs with an empty
