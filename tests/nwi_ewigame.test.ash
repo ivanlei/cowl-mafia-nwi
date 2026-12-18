@@ -432,10 +432,14 @@ void main() {
 
 	// --- What this game does not do -----------------------------------------------------
 	//
-	// Both are built out of nwiTally(), which this game never writes, so both
-	// are refused rather than left to answer "nobody won anything".
+	// All three reads are built out of nwiTally(), which this game never
+	// writes, so all three are refused rather than left to answer "nobody won
+	// anything". The page draws none of them here either -- EWI_STAGES gives
+	// both reading stages an empty moves list -- and this is the half of that
+	// pair which holds if somebody ever deletes the overlay.
 	check("the bulk winners line is refused", nwiWinners().ok, false);
-	check("and so is the scripted finish", nwiComplete().ok, false);
+	check("so is reading the losers out", nwiReadLosers().ok, false);
+	check("and so is reading the winners out", nwiReadWinners().ok, false);
 
 	check("the game finishes", nwiFinish().ok, true);
 	check("and nothing is live", nwiPhase(), "done");

@@ -114,7 +114,15 @@ void nwiStateJson(buffer out) {
 	out.append(",\"completeState\":" + nwiQuote(nwiCompleteState(rows)));
 	out.append(",\"completeDue\":" + (nwiCompleteAt(rows) == 0
 		? 0 : nwiCompleteAt(rows) + nwiCompleteGapSeconds()));
-	out.append(",\"completeLeft\":" + nwiCompleteLeft(rows));
+	// WHICH READ IS GOING, so the status line can name it rather than saying
+	// "the script is finishing the game" over a run that is reading out four
+	// collisions and will then hand the game back. Empty for a run started by
+	// the Complete game button that no longer exists -- see NWI_SCOPE_ALL.
+	out.append(",\"completeScope\":" + nwiQuote(nwiCompleteScope(rows)));
+	// COUNTED IN THE SCOPE THAT IS RUNNING, for the same reason: a losers run
+	// does not owe the room its winners.
+	out.append(",\"completeLeft\":"
+		+ nwiCompleteLeft(rows, nwiCompleteScope(rows)));
 	out.append(",\"completeGap\":" + nwiCompleteGapSeconds());
 	out.append(",\"sentToday\":" + nwiSentToday());
 	// The page paces its own sending now, so it needs the gap.
@@ -650,11 +658,6 @@ void main() {
 	case "winners": move = nwiWinners(); moved = true; break;
 	case "send": move = nwiSendOne(form_field("arg")); moved = true; break;
 	case "finish": move = nwiFinish(); moved = true; break;
-	// THE SCRIPTED FINISH. `complete` hands the rest of the game over,
-	// `completestep` is the page asking for the next line now one is due, and
-	// `completestop` takes it back. The step is refused unless it really is due
-	// -- see nwiCompleteStep() -- so two consoles open on one game cannot say
-	// two lines at once.
 	// EVERYBODY WINS IT. One press a round and one a prize -- see the header
 	// of the section these live in, in nwi_run.ash -- plus `ewireveal`, which
 	// is the page asking for the die now the pause is up. The reveal is
@@ -666,7 +669,21 @@ void main() {
 	case "ewireveal": move = nwiEwiReveal(); moved = true; break;
 	case "ewifinal": move = nwiEwiFinalRound(); moved = true; break;
 	case "ewiunwin": move = nwiEwiUnwin(form_field("arg")); moved = true; break;
-	case "complete": move = nwiComplete(); moved = true; break;
+	// THE SCRIPTED READS. `complete` is gone with the button that sent it: one
+	// press that read the losers out, then the winners, then thanked the room
+	// was the thing a host could not tell apart from the bulk read beside it.
+	// These two start a read and say which half it is reading; see the scope
+	// constants in nwi_game.ash.
+	//
+	// `completestep` is the page asking for the next line now one is due, and
+	// `completestop` takes it back. Both are scope-blind on purpose -- they
+	// drive whichever read is going, off the record -- which is why Stop works
+	// for either without knowing there are two. The step is refused unless a
+	// line really is due, off the record's own timestamp (see
+	// nwiCompleteStep()), so two consoles open on one game cannot say two lines
+	// at once.
+	case "readlosers": move = nwiReadLosers(); moved = true; break;
+	case "readwinners": move = nwiReadWinners(); moved = true; break;
 	case "completestep": move = nwiCompleteStep(); moved = true; break;
 	case "completestop": move = nwiCompleteStop(); moved = true; break;
 	// What the console says it managed to say, so the day's tally counts what
@@ -701,6 +718,7 @@ void main() {
 		string name = form_field("arg");
 		string value = form_field("value");
 		if (name == "nwiMode" || name == "nwiRollPauseSeconds"
+			|| name == "nwiCompleteGapSeconds"
 			|| name == "nwiDryRun" || name == "nwiShelfName" || name == "nwiPlayerCap"
 			|| name == "nwiSayInTalkie" || name == "nwiSayInGames"
 			|| name == "nwiSayInClan" || name == "nwiTalkieFrequency"

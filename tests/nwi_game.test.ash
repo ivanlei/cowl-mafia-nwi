@@ -737,7 +737,17 @@ void main() {
 	check("the winner list goes out", winners.ok, true);
 	check("naming a winner and their prize",
 		winners.said[0].contains_text("nwiPlayerTrowel (Hodgman's blanket)"), true);
-	check("and reading it moves on to the prizes", nwiPhase(), "prizes");
+	// AND IT IS THE END OF THE EVENING, which it did not use to be: this move
+	// read the winners out, sent the prizes and left the game standing in
+	// `prizes` for a Finish nobody had a reason to press. COwliCK, 2026-12-18,
+	// put the thank-you and the close at the end of each winners run.
+	//
+	// IT PASSES THROUGH `prizes` ON THE WAY, which is not visible here and
+	// matters: the sends happen in that stage (nwiSendOne refuses outside it),
+	// so a close that skipped it would send nothing. What is checked is where
+	// it comes to rest.
+	check("and reading it out closes the game", nwiPhase(), "done");
+	check("thanking the room on the way", nwiThanked(nwiRead()), true);
 
 	// AND THE LINE OUTLIVES THE SENDS. The check above reads `said`, which is
 	// where a DRY RUN's line goes and where this suite's does. Live, the line
@@ -796,12 +806,19 @@ void main() {
 		nwiSentCount("nwiPlayerTrowel"), 7);
 	check("the note says how many went", winners.note.contains_text("3 sent"), true);
 
-	// Pressing it again must not send a second time. In a real run
-	// nwiPrizeSent() refuses on the "ok" record; here the point is that it
-	// stays one game's worth of prizes and does not multiply.
+	// PRESSING IT AGAIN IS NOW REFUSED, because there is no longer a game to
+	// press it in: everybody was paid, so the run closed. The resume this move
+	// used to offer is still there and is reached the other way round -- a
+	// failed send leaves the game in `prizes` (see the `stuck` guard in
+	// nwiWinners()), and that is the only state in which pressing again has
+	// anything to do. Pinned as a refusal rather than left out, since "allowed"
+	// and "refused" differ here only by whether a prize is owed.
 	nwi_move twice = nwiWinners();
-	check("reading them out again is allowed", twice.ok, true);
-	check("and the stage has not moved", nwiPhase(), "prizes");
+	check("reading them out again is refused once the game is closed",
+		twice.ok, false);
+	check("and says why", twice.why,
+		"the winners are read out after the picks close");
+	check("and nothing moved", nwiPhase(), "done");
 
 	// A pick arriving now is a player talking, not a pick.
 	string was = picked("nwiPlayerTrowel");
@@ -809,7 +826,10 @@ void main() {
 	check("a message after the picks close changes nothing",
 		picked("nwiPlayerTrowel"), was);
 
-	check("the game finishes", nwiFinish().ok, true);
+	// AND FINISH HAS NOTHING LEFT TO DO. It is the quiet close, for a host who
+	// read everything out themselves; a game the winners run has already closed
+	// is refused by it, which is the same answer as pressing it twice.
+	check("finishing an already-closed game is refused", nwiFinish().ok, false);
 	check("and nothing is live", nwiPhase(), "done");
 
 	// --- Stages cannot be skipped or wound back -------------------------------------------

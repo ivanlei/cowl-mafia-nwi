@@ -883,9 +883,10 @@ void nwiSetAnnounced(string key, boolean said) {
 // one that would go wrong -- a step that half-finished would leave the count
 // right and the work undone.
 //
-//   complete    running | stopped | done
-//   completeat  when the last step was taken, epoch seconds
-//   thanked     set once the last line has been said
+//   complete       running | stopped | done
+//   completeat     when the last step was taken, epoch seconds
+//   completescope  losers | winners -- which half of the finish is running
+//   thanked        set once the last line has been said
 //
 // `completeat` IS WHAT MAKES THE PACE REAL ON BOTH SIDES. The page holds the
 // clock, because the page is the only thing that can speak; the server checks
@@ -894,6 +895,39 @@ void nwiSetAnnounced(string key, boolean said) {
 string NWI_COMPLETE_RUNNING = "running";
 string NWI_COMPLETE_STOPPED = "stopped";
 string NWI_COMPLETE_DONE = "done";
+
+// --- Which half of the finish a run is saying ---------------------------------
+//
+// The finish was always a scoped run with its scope hard-coded to "everything":
+// every collision, then every winner, then the thank-you, behind one button
+// called Complete game. A host at the end of a game wants those halves
+// separately -- the losers read out while they are telling the story, the
+// winners read out once they are ready to hand the prizes over -- and could not
+// have them. COwliCK, 2026-12-18: "the host sometimes wants to just let
+// automation read out the results and end the game. it's confusing what to
+// push."
+//
+// NWI_SCOPE_ALL IS WHAT NO BUTTON SENDS. It is what an empty `completescope`
+// means, so a run started by the old Complete game -- from a page that was
+// already open when this shipped, which is this repository's recurring hazard
+// -- finishes the way it was started instead of silently dropping half of what
+// it still owes a room.
+string NWI_SCOPE_ALL = "";
+string NWI_SCOPE_LOSERS = "losers";
+string NWI_SCOPE_WINNERS = "winners";
+
+// Whether a scope says a given kind of line.
+//
+// THE THANK-YOU BELONGS TO THE WINNERS RUN. COwliCK, 2026-12-18, put it at the
+// end of each winners run rather than on the way out -- so a losers run says it
+// never, and a winners run says it last. A losers run that thanked the room
+// would be closing a game whose prizes nobody has handed over yet.
+boolean nwiScopeSays(string scope, string kind) {
+	if (scope == NWI_SCOPE_ALL) return true;
+	if (scope == NWI_SCOPE_LOSERS) return kind == "loser";
+	if (scope == NWI_SCOPE_WINNERS) return kind == "winner" || kind == "thanks";
+	return false;
+}
 
 string nwiCompleteState(string [string] rows) {
 	return rows contains "complete" ? rows["complete"] : "";
@@ -910,6 +944,16 @@ boolean nwiCompleting(string [string] rows) {
 int nwiCompleteAt(string [string] rows) {
 	if (!(rows contains "completeat")) return 0;
 	return rows["completeat"].is_integer() ? rows["completeat"].to_int() : 0;
+}
+
+// WHICH RUN IS GOING, and NWI_SCOPE_ALL for a record that does not say -- which
+// is every record written before this shipped. See the scope constants above.
+string nwiCompleteScope(string [string] rows) {
+	return rows contains "completescope" ? rows["completescope"] : NWI_SCOPE_ALL;
+}
+
+string nwiCompleteScope() {
+	return nwiCompleteScope(nwiRead());
 }
 
 boolean nwiThanked(string [string] rows) {
@@ -934,27 +978,36 @@ record nwi_step {
 	string key;
 };
 
-// HOW MANY LINES THE FINISH STILL OWES, counting the thank-you as one.
+// HOW MANY LINES THE RUN STILL OWES, counting the thank-you as one.
 //
-// For the console's status line while the run is going, and for a step's own
-// note. A host watching the script talk on their behalf wants to know how long
-// it has left, and this number is the only honest answer -- it is counted off
-// the same two things nwiNextStep() reads, so it cannot disagree with what
-// actually happens next.
-int nwiCompleteLeft(string [string] rows) {
+// For the console's status line while the run is going, for a step's own note,
+// and for the count each button carries in its own label. A host watching the
+// script talk on their behalf wants to know how long it has left, and this
+// number is the only honest answer -- it is counted off the same two things
+// nwiNextStep() reads, through the same nwiScopeSays(), so it cannot disagree
+// with what actually happens next.
+int nwiCompleteLeft(string [string] rows, string scope) {
 	nwi_tally got = nwiTally(rows);
 	boolean [string] said = nwiAnnounced(rows);
-	int left = nwiThanked(rows) ? 0 : 1;
-	foreach i, id in got.contested {
-		if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
+	int left = (nwiThanked(rows) || !nwiScopeSays(scope, "thanks")) ? 0 : 1;
+	if (nwiScopeSays(scope, "loser")) {
+		foreach i, id in got.contested {
+			if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
+		}
 	}
-	foreach i, who in got.winners {
-		if (!(said contains nwiAnnouncedKey("w", who))) left = left + 1;
+	if (nwiScopeSays(scope, "winner")) {
+		foreach i, who in got.winners {
+			if (!(said contains nwiAnnouncedKey("w", who))) left = left + 1;
+		}
 	}
 	return left;
 }
 
-nwi_step nwiNextStep(string [string] rows) {
+int nwiCompleteLeft(string [string] rows) {
+	return nwiCompleteLeft(rows, NWI_SCOPE_ALL);
+}
+
+nwi_step nwiNextStep(string [string] rows, string scope) {
 	nwi_step out;
 	nwi_tally got = nwiTally(rows);
 	boolean [string] said = nwiAnnounced(rows);
@@ -965,28 +1018,39 @@ nwi_step nwiNextStep(string [string] rows) {
 	string key = "";
 
 	// THE COLLISIONS FIRST, and all of them, which is the host's own order:
-	// what nobody got is the story, and the winners are the end of it.
-	foreach i, id in got.contested {
-		key = nwiAnnouncedKey("c", id);
-		if (said contains key) continue;
-		out.kind = "loser";
-		out.what = id;
-		out.key = key;
-		return out;
+	// what nobody got is the story, and the winners are the end of it. A scope
+	// does not reorder this -- it only decides which of the three kinds this
+	// run is allowed to say, so a winners run starts at the winners and a
+	// losers run stops after them.
+	if (nwiScopeSays(scope, "loser")) {
+		foreach i, id in got.contested {
+			key = nwiAnnouncedKey("c", id);
+			if (said contains key) continue;
+			out.kind = "loser";
+			out.what = id;
+			out.key = key;
+			return out;
+		}
 	}
-	foreach i, who in got.winners {
-		key = nwiAnnouncedKey("w", who);
-		if (said contains key) continue;
-		out.kind = "winner";
-		out.what = who;
-		out.key = key;
-		return out;
+	if (nwiScopeSays(scope, "winner")) {
+		foreach i, who in got.winners {
+			key = nwiAnnouncedKey("w", who);
+			if (said contains key) continue;
+			out.kind = "winner";
+			out.what = who;
+			out.key = key;
+			return out;
+		}
 	}
-	if (!nwiThanked(rows)) {
+	if (nwiScopeSays(scope, "thanks") && !nwiThanked(rows)) {
 		out.kind = "thanks";
 		return out;
 	}
 	return out;
+}
+
+nwi_step nwiNextStep(string [string] rows) {
+	return nwiNextStep(rows, NWI_SCOPE_ALL);
 }
 
 // Who has not picked yet, which is what the nudge and then the kick are built

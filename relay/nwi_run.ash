@@ -894,8 +894,8 @@ nwi_move nwiTallyUp() {
 		// STRAIGHT ON TO `prizes`, where the rounds run. `tally` is the stage
 		// for reading a Nobody Wants It tally and deciding what to say about
 		// it, and this game has no such moment -- its reading out IS the
-		// giving out, a prize at a time. The same step nwiComplete() makes,
-		// for the same reason.
+		// giving out, a prize at a time. The same step nwiCompleteScoped()
+		// makes, for the same reason.
 		boolean moved = nwiAdvance("prizes");
 		string [string] rows = nwiRead();
 		out.ok = true;
@@ -1035,9 +1035,36 @@ nwi_move nwiWinners() {
 		stuck = stuck + nwiShown(who) + " -- " + sent.why;
 	}
 
+	// AND THE END OF THE GAME, which this move did not use to be.
+	//
+	// COwliCK, 2026-12-18, put the thank-you at the end of each winners run
+	// rather than on the way out: the fast read and the slow read are the two
+	// ways of reading the winners, and either one being the last thing a host
+	// presses is the normal shape of a prize night.
+	//
+	// ONLY WHEN NOTHING IS STILL OWED. A failed send leaves the game in
+	// `prizes`, because the per-winner Send buttons are drawn in that stage
+	// alone -- closing here would thank the room and take the only way of
+	// paying the stragglers with it. The host presses this again, or the row's
+	// own button, and the close comes with the press that finally settles it.
+	//
+	// nwiThanked() GUARDS THE LINE ITSELF, so a host who read the winners out
+	// slowly and then pressed this does not thank the room twice.
+	if (stuck == "") {
+		if (!nwiThanked(nwiRead())) {
+			nwiMoveParked(out, nwiSayIn(nwiHomeChannel(), nwiSayThanks()));
+			nwiWrite("thanked", "true");
+		}
+		nwiWrite("complete", NWI_COMPLETE_DONE);
+		nwiAdvance("done");
+	}
+
 	out.ok = true;
 	out.note = count(got.winners) + " winners, " + gone + " sent"
-		+ (already > 0 ? ", " + already + " already gone" : "");
+		+ (already > 0 ? ", " + already + " already gone" : "")
+		+ (stuck == ""
+			? " -- thanked everybody, game " + nwiGameId() + " closed"
+			: " -- the game stays open while a prize is owed");
 	if (stuck != "") out.why = stuck;
 	return out;
 }
@@ -1218,15 +1245,15 @@ nwi_move nwiMarkAnnounced(string key, boolean said) {
 // THE TICKS ARE OBEYED. A row the host announced themselves is skipped, which
 // is the whole point of the tick, and skipping it costs nobody their prize.
 
-nwi_move nwiComplete() {
+nwi_move nwiCompleteScoped(string scope) {
 	nwi_move out;
 	string stage = nwiPhase();
 	if (stage != "tally" && stage != "prizes") {
-		out.why = "the script can finish the game once the picks are closed";
+		out.why = "the script can read these out once the picks are closed";
 		return out;
 	}
 	if (nwiCompleting(nwiRead())) {
-		out.why = "the script is already finishing this game";
+		out.why = "the script is already reading something out";
 		return out;
 	}
 	// AND NOT FOR THE OTHER GAME. Every line this run says comes out of
@@ -1245,15 +1272,41 @@ nwi_move nwiComplete() {
 		out.why = "cannot start from " + stage;
 		return out;
 	}
+	// NOTHING TO SAY IS A REFUSAL, and has to be: a run started with an empty
+	// list writes `running` and then the first step finds no line, so the page
+	// would draw "the script is reading the losers out" over a game where it
+	// said nothing at all. The buttons are drawn off the same counts (see
+	// drawMoves in nwi_relay.js), so this is the answer to a stale page rather
+	// than to an ordinary press.
+	if (nwiCompleteLeft(nwiRead(), scope) == 0) {
+		out.why = scope == NWI_SCOPE_LOSERS
+			? "every collision has been read out already"
+			: "every winner has been read out already";
+		return out;
+	}
 	nwiWrite("complete", NWI_COMPLETE_RUNNING);
+	nwiWrite("completescope", scope);
 	// DUE AT ONCE rather than in thirty seconds. The host pressed the button,
 	// so the first line goes out on the console's next poll; the gap belongs
 	// between the lines and not in front of them.
 	nwiWrite("completeat", "0");
 	out.ok = true;
-	out.note = "the script has the rest of the game -- "
-		+ nwiCompleteLeft(nwiRead()) + " line(s) to say";
+	out.note = (scope == NWI_SCOPE_LOSERS
+			? "reading the collisions out -- "
+			: "reading the winners out and sending the prizes -- ")
+		+ nwiCompleteLeft(nwiRead(), scope) + " line(s) to say";
 	return out;
+}
+
+// THE TWO BUTTONS, which are the whole of what a host presses. Thin on purpose:
+// the scope is the only thing that differs, and every refusal above is one both
+// of them need.
+nwi_move nwiReadLosers() {
+	return nwiCompleteScoped(NWI_SCOPE_LOSERS);
+}
+
+nwi_move nwiReadWinners() {
+	return nwiCompleteScoped(NWI_SCOPE_WINNERS);
 }
 
 // STOPPING IT. Not in the asking, and it is one move: everything about the way
@@ -1263,11 +1316,15 @@ nwi_move nwiComplete() {
 //
 // It leaves everything where it is -- announced stays announced, sent stays
 // sent -- so the host carries on by hand from the stage's own buttons, or
-// presses Complete game again.
+// presses the same read again.
+//
+// ONE MOVE FOR BOTH RUNS. It reads nothing but `complete`, so whichever scope
+// was going is the one that stops; the scope row is left where it is, because
+// a stopped run's scope is still the honest answer to what was being read out.
 nwi_move nwiCompleteStop() {
 	nwi_move out;
 	if (!nwiCompleting(nwiRead())) {
-		out.why = "the script is not finishing this game";
+		out.why = "the script is not reading anything out";
 		return out;
 	}
 	nwiWrite("complete", NWI_COMPLETE_STOPPED);
@@ -1280,12 +1337,18 @@ nwi_move nwiCompleteStep() {
 	nwi_move out;
 	string [string] rows = nwiRead();
 	if (!nwiCompleting(rows)) {
-		out.why = "the script is not finishing this game";
+		out.why = "the script is not reading anything out";
 		return out;
 	}
-	// The run only exists inside `prizes`: nwiComplete() advances into it and
-	// the last step advances out. Anything else is a console that was sitting
-	// open while the game moved -- Abandon, or a host finishing by hand.
+	// WHICH RUN THIS IS A STEP OF, read once: every decision below asks the
+	// same question of it, and a step that chose its line under one scope and
+	// counted what was left under another would report a run that disagreed
+	// with itself.
+	string scope = nwiCompleteScope(rows);
+	// The run only exists inside `prizes`: nwiCompleteScoped() advances into it
+	// and the last step advances out. Anything else is a console that was
+	// sitting open while the game moved -- Abandon, or a host finishing by
+	// hand.
 	if (nwiPhase() != "prizes") {
 		out.why = "the game has moved on";
 		return out;
@@ -1312,31 +1375,39 @@ nwi_move nwiCompleteStep() {
 	// their line and came back to ask for one. Derived rather than recorded --
 	// announced, and no `sent:` row -- so a step that half-finished is picked
 	// up by the one after it instead of leaving a note nobody reads.
+	//
+	// A WINNERS RUN ONLY. A losers run says what nobody got, and a prize going
+	// out behind a button called Read Losers is a surprise -- which it would
+	// be, for any winner the host had already ticked and not yet paid. The
+	// prizes stay with the two reads that are about winners, and with the
+	// row's own Send button.
 	nwi_tally got = nwiTally(rows);
 	boolean [string] said = nwiAnnounced(rows);
 	int paid = 0;
 	string stuck = "";
-	foreach i, who in got.winners {
-		if (!(said contains nwiAnnouncedKey("w", who))) continue;
-		if (nwiPrizeSent(who)) continue;
-		nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()]);
-		if (sent.ok) {
-			paid = paid + 1;
-			continue;
+	if (nwiScopeSays(scope, "winner")) {
+		foreach i, who in got.winners {
+			if (!(said contains nwiAnnouncedKey("w", who))) continue;
+			if (nwiPrizeSent(who)) continue;
+			nwi_sent sent = nwiSendPrize(who, got.won[who.to_lower_case()]);
+			if (sent.ok) {
+				paid = paid + 1;
+				continue;
+			}
+			// ONE FAILURE DOES NOT STOP THE RUN, which is nwiWinners()'s rule
+			// and is right for the same reason: a prize somebody took out of
+			// the case by hand must not cost everybody else theirs. The row
+			// keeps its own Send button.
+			if (stuck != "") stuck = stuck + "; ";
+			stuck = stuck + nwiShown(who) + " -- " + sent.why;
 		}
-		// ONE FAILURE DOES NOT STOP THE RUN, which is nwiWinners()'s rule and
-		// is right for the same reason: a prize somebody took out of the case
-		// by hand must not cost everybody else theirs. The row keeps its own
-		// Send button.
-		if (stuck != "") stuck = stuck + "; ";
-		stuck = stuck + nwiShown(who) + " -- " + sent.why;
 	}
 	if (stuck != "") out.why = stuck;
 
 	// AND THE NEXT THING TO SAY. Chosen off the rows read at the top of this
 	// function, which the sends above did not touch -- they write `sent:` rows
 	// and nwiNextStep() reads `announced:` ones.
-	nwi_step step = nwiNextStep(rows);
+	nwi_step step = nwiNextStep(rows, scope);
 	string graf = "";
 	if (step.kind == "loser") {
 		graf = nwiFill(nwiFill(nwiSayLoser(),
@@ -1360,15 +1431,27 @@ nwi_move nwiCompleteStep() {
 		graf = nwiSayThanks();
 	}
 
-	// NOTHING LEFT. Everything has been announced and the thank-you has been
-	// said, so the prizes above were the last of the work and the game closes.
-	// Reached only by a run whose thank-you step could not close it -- see
-	// below -- which is a game somebody finished by hand in between.
+	// NOTHING LEFT IN THIS RUN, which is not the same as nothing left in the
+	// game any more.
+	//
+	// A LOSERS RUN ENDS HERE AND THE GAME STAYS OPEN. It has read out what
+	// nobody got; the winners have not been announced, the prizes have not gone
+	// anywhere, and closing would strand both. So the run is marked done and
+	// the stage is left exactly where it was, which puts the host back in front
+	// of the same buttons with Read Losers no longer among them.
+	//
+	// A WINNERS RUN THAT GETS HERE closes the game, as the whole finish used to:
+	// everything it owed has been said and the thank-you with it. Reached only
+	// when the thank-you step could not close it -- see below -- which is a game
+	// somebody finished by hand in between.
 	if (graf == "") {
 		nwiWrite("complete", NWI_COMPLETE_DONE);
-		nwiAdvance("done");
+		if (nwiScopeSays(scope, "thanks")) nwiAdvance("done");
 		out.ok = true;
-		out.note = "finished" + (paid > 0 ? ", " + paid + " prize(s) sent" : "");
+		out.note = (nwiScopeSays(scope, "thanks")
+				? "finished"
+				: "read them all out -- the game is still open")
+			+ (paid > 0 ? ", " + paid + " prize(s) sent" : "");
 		return out;
 	}
 
@@ -1398,17 +1481,24 @@ nwi_move nwiCompleteStep() {
 		// page has the graf either way -- and a step whose only work was `done`
 		// would be half a minute of a console sitting there doing nothing.
 		nwiWrite("complete", NWI_COMPLETE_DONE);
-		nwiAdvance("done");
+		// UNLESS A PRIZE IS STILL OWED, which is nwiWinners()' guard and is
+		// here for the same reason: this very step sent the last winner's
+		// prize, and the per-winner Send buttons are drawn in `prizes` alone.
+		// The thank-you still goes out -- the room's part of the evening is
+		// over either way -- and the game stays open for the stragglers.
+		if (stuck == "") nwiAdvance("done");
 	}
 	nwiWrite("completeat", now.to_string());
 	// PARKED, NOT HANDED BACK, for the reason nwiWinners() parks its line: a
 	// send can take the response with it. See nwiMoveParked().
 	nwiMoveParked(out, line);
 	out.ok = true;
-	int left = nwiCompleteLeft(nwiRead());
+	int left = nwiCompleteLeft(nwiRead(), scope);
 	out.note = (paid > 0 ? paid + " prize(s) sent, " : "")
 		+ (step.kind == "thanks"
-			? "thanked everybody -- game " + nwiGameId() + " closed"
+			? (stuck == ""
+				? "thanked everybody -- game " + nwiGameId() + " closed"
+				: "thanked everybody -- the game stays open while a prize is owed")
 			: left + " line(s) still to say");
 	return out;
 }
