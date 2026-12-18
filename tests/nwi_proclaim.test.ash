@@ -218,6 +218,30 @@ void main() {
 		count(nwiProclaimUnpack("0:|x:Fiery|4:Frosty")), 0);
 	checkInt("an empty field likewise", count(nwiProclaimUnpack("")), 0);
 
+	// --- Who said it ---------------------------------------------------------
+	//
+	// THE CASE THIS FEATURE CREATES FOR ITSELF. Turning a proclamation on makes
+	// the host's own name arrive as markup, so a comparison against my_name()
+	// that does not expect it works until the first switch and never again.
+	// The shapes below were read off real chat: data-pname wrapping a
+	// decorated span, and the decoration falling between letters.
+
+	check("a plain name is left alone", nwiProclaimPlain("COWLick"), "COWLick");
+	check("a decorated one comes back whole",
+		nwiProclaimPlain("<span data-pname=\"COWLick\"><span class=\"ncgi1c\">C<i></i>"
+			+ "</span>OWLick</span>"),
+		"COWLick");
+
+	// WITHOUT data-pname, the tags come off and nothing goes in their place.
+	// The decoration falls BETWEEN letters -- "C" and "OWLick" are one name --
+	// so a tag replaced by a space would make "C OWLick" of it.
+	check("and without data-pname the tags simply come off",
+		nwiProclaimPlain("<b><span class=\"ncgi1c\">C<i></i></span>OWLick</b>"),
+		"COWLick");
+	check("a name with no markup and no angle bracket is untouched",
+		nwiProclaimPlain("Wembley Fraggle"), "Wembley Fraggle");
+	check("and nothing is still nothing", nwiProclaimPlain(""), "");
+
 	if (failures == 0) print("nwi_proclaim: all cases passed", "green");
 	else print("nwi_proclaim: " + failures + " failure(s)", "red");
 }

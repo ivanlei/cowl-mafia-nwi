@@ -312,6 +312,31 @@ nwi_proclaimed nwiProclaimNext() {
 	return nwiProclaimSet(next);
 }
 
+// --- Who said it -----------------------------------------------------------------
+
+// THE SENDER ARRIVES AS MARKUP WHEN THE NAME IS DECORATED, which is this
+// feature's own doing and very nearly shipped as a bug in it.
+//
+// KoLmafia hands a chatbot script the sender as KoL wrote it, and KoL writes a
+// decorated name as markup -- `<span data-pname="X"><span class="ncgi1c">X
+// </span></span>` -- so the moment the rotation puts a proclamation ON, the
+// host's own name stops comparing equal to my_name(), nwiProclaimTurn()
+// returns, and the rotation moves exactly once and then never again. A plain
+// name arrives plain, so the first switch works and the second does not, which
+// is the worst shape a bug of this kind can have.
+//
+// data-pname FIRST, because KoL puts the name there in full and it is the one
+// place that cannot have been broken up by the decoration. The fallback strips
+// tags without putting anything in their place: the colouring falls BETWEEN
+// letters -- `<span class="ncgi1c">C<i></i></span>OWLick` is one name, not two
+// -- so replacing a tag with a space would make "C OWLick" of it.
+string nwiProclaimPlain(string sender) {
+	if (!sender.contains_text("<")) return sender;
+	matcher named = create_matcher("data-pname=\"([^\"]*)\"", sender);
+	if (named.find()) return named.group(1);
+	return create_matcher("<[^>]*>", sender).replace_all("");
+}
+
 // --- The turn taken after each line the host says -------------------------------
 
 // WHAT THE CHATBOT HOOK CALLS, and the only thing it calls. See nwiChat() in
@@ -343,6 +368,6 @@ void nwiProclaimTurn(string sender) {
 	// read and nothing else -- nwiChat()'s comment accounts for it.
 	if (!nwiProclaimOn()) return;
 	if (sender == "" || my_name() == "") return;
-	if (sender.to_lower_case() != my_name().to_lower_case()) return;
+	if (nwiProclaimPlain(sender).to_lower_case() != my_name().to_lower_case()) return;
 	nwiProclaimNext();
 }
