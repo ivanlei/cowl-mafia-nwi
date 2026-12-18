@@ -73,13 +73,20 @@
 	// in their own words, and nwiSendPrize() refusing a second send to the same
 	// winner is what makes pressing it again safe. That was the old button's
 	// whole reason to exist and it has not changed.
+	// AND THE TWO THAT SEND SAY SO. COwliCK, 2026-12-18, on three labels that
+	// all began "Read": the winners buttons hand the prizes out as well, and a
+	// host reading the row has to be able to see which presses move items out
+	// of the Display Case. "Read Losers" keeps its verb precisely because
+	// nothing is sent by it -- there is nothing to send for a prize nobody won
+	// -- so the word "Send" appearing on exactly two of the three is the
+	// information, not an inconsistency to tidy away.
 	var READS = [
 		{ to: 'readlosers', counts: 'losers', needs: 'losers',
 			label: 'Read Losers' },
 		{ to: 'readwinners', counts: 'winners', needs: 'winners',
-			label: 'Read Winners (SLOW)' },
+			label: 'Winners & Send (SLOW)' },
 		{ to: 'winners', counts: 'winners', needs: 'anyWinner',
-			label: 'Read Winners (FAST)' }
+			label: 'Winners & Send (FAST)' }
 	];
 
 	// idle AND done KEEP THEIR PLAIN ENGLISH. Those two stage names are
@@ -140,12 +147,28 @@
 			// the game was actually in was the one not named.
 			title: 'The tally',
 			moves: READS,
-			out: { to: 'finish', label: 'Finish the game' }
+			// NO WAY OUT, AND THAT IS THE POINT. These two stages used to end
+			// in "Finish the game", a press that said nothing, sent nothing
+			// and asked nothing -- and once both winner reads began closing
+			// the game themselves it was a button claiming the job three
+			// others now do, sitting unguarded beside an Abort that asks.
+			// COwliCK, 2026-12-18: "'Close without announcing' isn't needed.
+			// the host can click each winner's checkbox in the winner area and
+			// reading skips announcing those who are already checked."
+			//
+			// So a host who told the whole story themselves ticks the rows and
+			// presses a winners read: it announces nobody, sends whatever is
+			// unsent, and closes. The reads ARE the way out, and a read
+			// pressed in the tally moves the game to `prizes` itself (see
+			// nwiCompleteScoped) -- so there is nothing left for an `out` to
+			// do. Abort Game, drawn below in every stage, is still the way to
+			// drop a game.
+			out: null
 		},
 		prizes: {
 			title: 'Sending prizes',
 			moves: READS,
-			out: { to: 'finish', label: 'Finish the game' }
+			out: null
 		},
 		done: {
 			title: 'Game finished',
@@ -804,17 +827,23 @@
 			}, m.warn ? 'nwi-careful' : ''));
 		});
 
-		// HOW FAR APART THE SLOW READ SAYS ITS LINES, where the host can see it
+		// HOW FAR APART A SLOW READ SAYS ITS LINES, where the host can see it
 		// before they press anything.
+		//
+		// "A SLOW READ" AND NOT "SLOW", which named the wrong thing: Read
+		// Losers is paced by the very same setting, and the only read this
+		// number does not govern is the fast one. So the label is drawn
+		// whenever either slow read is, and says which kind of press it is
+		// about rather than naming one button.
 		//
 		// A LABEL AND NOT A FIELD, for the reason written on the signups row
 		// below: a field here is wiped by the three-second repaint, which has
 		// already happened once on this page. The number is a setting, so this
 		// reads it and the Settings box edits it.
-		if (stage.moves === READS && stillToRead(s, 'winners')
-				&& !s.completing) {
-			into.appendChild(el('span', 'nwi-label', 'SLOW reads one line every '
-				+ countWord(s.completeGap || 30, 'second')));
+		if (stage.moves === READS && !s.completing
+				&& (stillToRead(s, 'losers') || stillToRead(s, 'winners'))) {
+			into.appendChild(el('span', 'nwi-label', 'A slow read says one line'
+				+ ' every ' + countWord(s.completeGap || 30, 'second')));
 		}
 
 		var out = stage.out;

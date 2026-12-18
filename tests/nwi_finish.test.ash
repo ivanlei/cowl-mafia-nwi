@@ -78,6 +78,24 @@ string [string] game() {
 	return rows;
 }
 
+// A GAME NOBODY WON ANYTHING IN, which the other game's premise makes ordinary
+// rather than strange: every prize two people deep, so nwiTally() finds two
+// collisions and no winners. Built from the same field layouts as game() above
+// and for the same reason.
+string [string] noWinners() {
+	string [string] rows;
+	rows["player:dowel"] = "Dowel|in|102|in please";
+	rows["player:gudgeon"] = "Gudgeon|in|103|hi";
+	rows["player:ada"] = "Ada|in|104|hello";
+	rows["player:bob"] = "Bob|in|105|hello";
+
+	rows["pick:dowel"] = "201|plovers egg|202|";
+	rows["pick:gudgeon"] = "201|plover egg|203|";
+	rows["pick:ada"] = "202|muffin tin|204|";
+	rows["pick:bob"] = "202|muffin|205|";
+	return rows;
+}
+
 void main() {
 	string [string] rows = game();
 
@@ -282,6 +300,54 @@ void main() {
 		nwiCompleteLeft(rows, NWI_SCOPE_WINNERS), 2);
 	checkInt("and the losers run untouched",
 		nwiCompleteLeft(rows, NWI_SCOPE_LOSERS), 1);
+
+	// --- The night nobody won anything -----------------------------------------------
+	//
+	// A LOSERS RUN ENDS THAT EVENING, which is the one case where the scope
+	// alone gives the wrong answer. No winners means neither winners button is
+	// drawn at all (READS hides the fast one on an empty list), so the
+	// collisions are the whole result -- and without this the host could read
+	// the game out and have no way to close it but Abort, which marks a night
+	// that went perfectly as unfinished. COwliCK, 2026-12-18: "the host
+	// shouldn't need to click anything after".
+
+	rows = game();
+	checkBool("a winners run ends the evening",
+		nwiScopeEnds(rows, NWI_SCOPE_WINNERS), true);
+	checkBool("and a losers run does not, with winners still to come",
+		nwiScopeEnds(rows, NWI_SCOPE_LOSERS), false);
+	checkBool("the old everything-run ends it too",
+		nwiScopeEnds(rows, NWI_SCOPE_ALL), true);
+
+	rows = noWinners();
+	checkInt("a game nobody won has collisions", count(nwiTally(rows).contested), 2);
+	checkInt("and no winners", count(nwiTally(rows).winners), 0);
+	checkBool("so its losers run ends the evening",
+		nwiScopeEnds(rows, NWI_SCOPE_LOSERS), true);
+
+	// AND THE THANK-YOU IS ONE OF ITS LINES, counted and said. These two have
+	// to agree: nwiCompleteLeft() is the number on the button and in the status
+	// line, and nwiNextStep() is what actually gets said.
+	checkInt("its losers run owes a line for the thank-you",
+		nwiCompleteLeft(rows, NWI_SCOPE_LOSERS), 3);
+	rows["announced:c:201"] = "true";
+	rows["announced:c:202"] = "true";
+	check("and reaches it once the collisions are read",
+		nwiNextStep(rows, NWI_SCOPE_LOSERS).kind, "thanks");
+	rows["thanked"] = "true";
+	check("and then has nothing left",
+		nwiNextStep(rows, NWI_SCOPE_LOSERS).kind, "");
+	checkInt("and owes nothing", nwiCompleteLeft(rows, NWI_SCOPE_LOSERS), 0);
+
+	// THE ORDINARY GAME IS UNTOUCHED BY IT, which is the half worth pinning
+	// twice: a losers run there still stops without thanking anybody, because
+	// the winners have not been read out yet.
+	rows = game();
+	rows["announced:c:201"] = "true";
+	rows["announced:c:202"] = "true";
+	check("a losers run in an ordinary game still stops",
+		nwiNextStep(rows, NWI_SCOPE_LOSERS).kind, "");
+	checkBool("with the room unthanked", nwiThanked(rows), false);
 
 	if (failures == 0) print("nwi_finish: all cases passed", "green");
 	else print(failures + " failure(s)", "red");

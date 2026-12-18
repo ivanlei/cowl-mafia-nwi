@@ -50,9 +50,20 @@ check('and nothing else is', Object.keys(nwi.STAGES).sort(), ORDER.slice().sort(
 
 // --- One way out, and it is the next stage ---------------------------------
 
+// THE TWO STAGES WITH NO WAY OUT, named before the loop so that an `out`
+// growing back on one of them fails here. Reading the winners out closes the
+// game itself, so the row of reads IS the way out of both -- and a read
+// pressed in the tally moves the game on to `prizes` without a button. What
+// used to sit here was "Finish the game", a silent close that claimed the job
+// the reads now do; see the note on STAGES.tally.
+const NO_WAY_OUT = ['tally', 'prizes'];
+NO_WAY_OUT.forEach((stage) => {
+	check(`${stage} has no way out of its own`, nwi.STAGES[stage].out, null);
+});
+
 ORDER.forEach((stage, i) => {
 	const s = nwi.STAGES[stage];
-	check(`${stage} has a way out`, !!s.out, true);
+	check(`${stage} has a way out`, !!s.out, NO_WAY_OUT.indexOf(stage) === -1);
 	if (!s.out) return;
 	const next = ORDER[i + 1];
 	if (stage === 'done' || stage === 'idle') {
@@ -63,16 +74,10 @@ ORDER.forEach((stage, i) => {
 		return;
 	}
 	// The move's name is the stage it reaches, except where the server spells
-	// it differently: closing the picks is `tally`.
-	//
-	// `tally` AND `prizes` BOTH LEAVE BY `finish`, which is new. Reading the
-	// winners out used to be the tally's way out, and it is now one of three
-	// reads offered inside both stages -- all of which the server takes from
-	// either -- so the way out of each is the quiet close, for a host who read
-	// everything out in their own words. The reads end the game themselves when
-	// they are the last thing pressed.
+	// it differently: closing the picks is `tally`. The two reading stages are
+	// not in here at all -- see NO_WAY_OUT above.
 	const expect = { closed: 'shelf', shelf: 'picks', picks: 'tally',
-		tally: 'finish', prizes: 'finish', signups: 'close' };
+		signups: 'close' };
 	check(`${stage} leads on to ${next}`, s.out.to, expect[stage]);
 });
 
@@ -163,7 +168,15 @@ check('and nowhere else does',
 check('every label is different',
 	new Set(nwi.READS.map((m) => m.label)).size, 3);
 check('and each says what it reads out', nwi.READS.map((m) => m.label),
-	['Read Losers', 'Read Winners (SLOW)', 'Read Winners (FAST)']);
+	['Read Losers', 'Winners & Send (SLOW)', 'Winners & Send (FAST)']);
+
+// AND THE TWO THAT HAND PRIZES OVER SAY SO. COwliCK, 2026-12-18: the winners
+// reads send the prizes as well, and a host has to be able to see which presses
+// move items out of the Display Case. Read Losers says no such thing because
+// it sends no such thing.
+check('the sending reads say Send',
+	nwi.READS.filter((m) => /Send/.test(m.label)).map((m) => m.to),
+	['readwinners', 'winners']);
 
 // WHICH LIST EACH IS ABOUT, since the label carries that count and drawMoves()
 // hides a read with nothing to say. Both winner reads count the winners; only

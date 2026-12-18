@@ -321,21 +321,41 @@ left:
   `<item>: <names>`, one line every `nwiCompleteGapSeconds` (default thirty).
   It says no thank-you and **does not close the game**: the winners are still
   yours to read out, by hand or by one of the next two.
-- **Read Winners (SLOW) (N)** — every winner you have not ticked,
+- **Winners & Send (SLOW) (N)** — every winner you have not ticked,
   `<item> <name>`, at the same pace, each player's prize sent once their line
   has gone out. Then `Thank you all for playing!`, and the game closes.
-- **Read Winners (FAST)** — the same winners as one or two bulk lines instead of
-  one line each, sent as fast as chat allows (`nwiSendGapSeconds`, default two).
-  Every prize goes out with it. Then the thank-you, and the game closes.
+- **Winners & Send (FAST)** — the same winners as one or two bulk lines instead
+  of one line each, sent as fast as chat allows (`nwiSendGapSeconds`, default
+  two). Every prize goes out with it. Then the thank-you, and the game closes.
+
+**The two that say Send are the two that hand the prizes over.** Read Losers
+sends nothing, because a prize nobody won has nobody to send it to.
 
 **Both winner buttons end the game**, so if you want the collisions read out,
 press Read Losers first. The two together are the whole evening in two presses:
-the story, then the winners.
+the story, then the winners. There is nothing to press afterwards — and nothing
+else to press instead, since those two are the only way a game closes.
+
+The one thing that keeps a finished game open is **a prize that would not
+send**. Then the game stays in sending prizes with the failed rows and their own
+Send buttons, because that is the only stage those buttons are drawn in, and
+closing would thank the room and take the one way of paying the stragglers with
+it. Press the same button again, or the row's own, and the close comes with the
+press that settles it.
+
+**And if nobody won anything at all** — every prize contested, which the game's
+own premise makes ordinary — then there are no winners to read out, no winners
+button is drawn, and **Read Losers ends the evening itself**: the collisions
+were the whole result, so it says the thank-you and closes when it runs out.
 
 A button with nothing left to say is not drawn, so what is in front of you is
-what there is still to do. **Read Winners (FAST)** is the exception and stays
+what there is still to do. **Winners & Send (FAST)** is the exception and stays
 whatever the counts say, because it is also how a prize that failed to send gets
 another go.
+
+**A host who told the whole story themselves** has nothing extra to press
+either: tick every winner, then press one of the two. It announces nobody,
+sends anything still unsent, thanks the room and closes.
 
 While a read is running the host's buttons for that stage are not drawn — you
 handed it over — and in their place is which read it is, how many lines are left,

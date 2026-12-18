@@ -929,6 +929,29 @@ boolean nwiScopeSays(string scope, string kind) {
 	return false;
 }
 
+// Whether a run thanks the room and closes the game when it runs out.
+//
+// NORMALLY THE SCOPE ANSWERS THIS, and nwiScopeSays() is the answer: a winners
+// run ends the evening and a losers run leaves the game open, because the
+// winners are still to come.
+//
+// EXCEPT IN A GAME NOBODY WON ANYTHING IN, which is not a strange case in a
+// game whose premise is that most people go home with nothing: every prize
+// contested means no winners, so neither winners button is even drawn (see
+// READS in nwi_relay.js -- the fast one is hidden on an empty winner list) and
+// the collisions ARE the whole result. Without this a host could read that
+// game out and then have no way to close it but Abort, which marks the night
+// unfinished in the history for a game that went perfectly. COwliCK,
+// 2026-12-18: "the host shouldn't need to click anything after".
+//
+// IT TAKES THE ROWS because the tally is what decides it, which is also why
+// nwiCompleteLeft() reads it: the number on the button and the lines actually
+// said have to be one answer, and the thank-you is one of those lines.
+boolean nwiScopeEnds(string [string] rows, string scope) {
+	if (nwiScopeSays(scope, "thanks")) return true;
+	return scope == NWI_SCOPE_LOSERS && count(nwiTally(rows).winners) == 0;
+}
+
 string nwiCompleteState(string [string] rows) {
 	return rows contains "complete" ? rows["complete"] : "";
 }
@@ -989,7 +1012,7 @@ record nwi_step {
 int nwiCompleteLeft(string [string] rows, string scope) {
 	nwi_tally got = nwiTally(rows);
 	boolean [string] said = nwiAnnounced(rows);
-	int left = (nwiThanked(rows) || !nwiScopeSays(scope, "thanks")) ? 0 : 1;
+	int left = (nwiThanked(rows) || !nwiScopeEnds(rows, scope)) ? 0 : 1;
 	if (nwiScopeSays(scope, "loser")) {
 		foreach i, id in got.contested {
 			if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
@@ -1042,7 +1065,7 @@ nwi_step nwiNextStep(string [string] rows, string scope) {
 			return out;
 		}
 	}
-	if (nwiScopeSays(scope, "thanks") && !nwiThanked(rows)) {
+	if (nwiScopeEnds(rows, scope) && !nwiThanked(rows)) {
 		out.kind = "thanks";
 		return out;
 	}

@@ -35,10 +35,11 @@ string nwiHelp() {
 	row("remove &lt;player&gt;", "take a name off -- a PM that was never a signup. Says nothing");
 	row("tally", "close the picks and work out the game");
 	// THE THREE READS, in the order a host uses them: what nobody got, then the
-	// winners either slowly or all at once. The page's buttons say SLOW and
-	// FAST (see READS in relay/nwi_relay.js) and these are the same two moves,
-	// so the words here name the same difference -- a host who learns one is
-	// not learning the other from scratch.
+	// winners either slowly or all at once. The page calls the last two
+	// "Winners & Send (SLOW)" and "(FAST)" (see READS in relay/nwi_relay.js)
+	// and these are the same two moves, so the words here name the same
+	// difference -- a host who learns one is not learning the other from
+	// scratch -- and both say that the prizes go with them.
 	row("readlosers", "read out what nobody got, a line every nwiCompleteGapSeconds");
 	row("readwinners", "read the winners out one at a time, each prize behind its announcement, then thank everybody and close");
 	row("winners", "read the winner list out in one go AND send every prize, then thank everybody and close -- again for any left");

@@ -1440,15 +1440,19 @@ nwi_move nwiCompleteStep() {
 	// the stage is left exactly where it was, which puts the host back in front
 	// of the same buttons with Read Losers no longer among them.
 	//
-	// A WINNERS RUN THAT GETS HERE closes the game, as the whole finish used to:
+	// A RUN THAT ENDS THE EVENING closes the game, as the whole finish used to:
 	// everything it owed has been said and the thank-you with it. Reached only
 	// when the thank-you step could not close it -- see below -- which is a game
 	// somebody finished by hand in between.
+	//
+	// nwiScopeEnds() AND NOT nwiScopeSays(), because a losers run in a game
+	// nobody won anything in is the end of the evening too. See its own note.
 	if (graf == "") {
+		boolean ends = nwiScopeEnds(rows, scope);
 		nwiWrite("complete", NWI_COMPLETE_DONE);
-		if (nwiScopeSays(scope, "thanks")) nwiAdvance("done");
+		if (ends) nwiAdvance("done");
 		out.ok = true;
-		out.note = (nwiScopeSays(scope, "thanks")
+		out.note = (ends
 				? "finished"
 				: "read them all out -- the game is still open")
 			+ (paid > 0 ? ", " + paid + " prize(s) sent" : "");
