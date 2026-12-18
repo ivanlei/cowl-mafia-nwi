@@ -80,3 +80,48 @@ On stock KoLmafia the chatbot is only fed while KoLmafia's own chat is
 running, so open the chat window (or a chat tab in the relay browser) and
 leave it open. Without it nothing reaches any chatbot script, this one
 included.
+
+## If you rotate your name proclamation, the call goes above your own-name test
+
+Most chatbots start by throwing away anything you said yourself, which is
+right for everything a chatbot does *except* this one — rotating your
+proclamation is the one handler that wants your own lines and nothing else.
+See `relay/nwi_proclaim.ash`.
+
+```ash
+void main(string sender, string message, string channel) {
+	// Your proclamation moves on when YOU speak, so this goes above the test
+	// below rather than under it.
+	nwiProclaimTurn(sender);
+
+	if (sender.to_lower_case() == my_name().to_lower_case()) return;
+
+	nwiChat(sender, message, channel);
+	// ... whatever your chatbot already does
+}
+```
+
+`nwiChat()` calls `nwiProclaimTurn()` itself, so a chatbot that does **not**
+filter you out needs neither change — `scripts/nwi_chatbot.ash` is already
+right. The separate call is only for one that returns early on your own name,
+which is where the rotation would otherwise never fire.
+
+It costs one preference read when the rotation is off, which is its default.
+
+### KoLmafia does hand a chatbot what you say
+
+Worth stating, because it is easy to assume otherwise and the assumption is
+load-bearing here. `ChatPoller.parseNewChat()` drops one of your own public
+messages only when it is a duplicate of one already shown locally —
+
+```java
+if (pub && mine && ChatPoller.messageAlreadySeen(recipient, content, localLastSeen)) {
+	continue;
+}
+```
+
+— and that is de-duplication, not a filter. `ChatManager.processMessage()` has
+no own-name test for a public channel at all, so what survives is handed to the
+chatbot script like anybody else's line. Measured on a real install on
+2026-12-18: of 25,211 logged messages, 1,161 were the host's own, across clan,
+talkie, games, hobopolis, valhalla and the rest, plus 22 private.
