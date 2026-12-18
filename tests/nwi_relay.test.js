@@ -50,9 +50,20 @@ check('and nothing else is', Object.keys(nwi.STAGES).sort(), ORDER.slice().sort(
 
 // --- One way out, and it is the next stage ---------------------------------
 
+// THE TWO STAGES WITH NO WAY OUT, named before the loop so that an `out`
+// growing back on one of them fails here. Reading the winners out closes the
+// game itself, so the row of reads IS the way out of both -- and a read
+// pressed in the tally moves the game on to `prizes` without a button. What
+// used to sit here was "Finish the game", a silent close that claimed the job
+// the reads now do; see the note on STAGES.tally.
+const NO_WAY_OUT = ['tally', 'prizes'];
+NO_WAY_OUT.forEach((stage) => {
+	check(`${stage} has no way out of its own`, nwi.STAGES[stage].out, null);
+});
+
 ORDER.forEach((stage, i) => {
 	const s = nwi.STAGES[stage];
-	check(`${stage} has a way out`, !!s.out, true);
+	check(`${stage} has a way out`, !!s.out, NO_WAY_OUT.indexOf(stage) === -1);
 	if (!s.out) return;
 	const next = ORDER[i + 1];
 	if (stage === 'done' || stage === 'idle') {
@@ -62,11 +73,11 @@ ORDER.forEach((stage, i) => {
 		check(`${stage} says how long signups will run for`, s.out.shows, 'minutes');
 		return;
 	}
-	// The move's name is the stage it reaches, except for the two the server
-	// spells differently: closing the picks is `tally`, and reading the
-	// winners out is what moves a game on to sending prizes.
+	// The move's name is the stage it reaches, except where the server spells
+	// it differently: closing the picks is `tally`. The two reading stages are
+	// not in here at all -- see NO_WAY_OUT above.
 	const expect = { closed: 'shelf', shelf: 'picks', picks: 'tally',
-		tally: 'winners', prizes: 'finish', signups: 'close' };
+		signups: 'close' };
 	check(`${stage} leads on to ${next}`, s.out.to, expect[stage]);
 });
 
@@ -132,40 +143,109 @@ check('and while the roster is being read out', nwi.canRemove('closed'), true);
 
 check('an unknown stage offers nothing', nwi.canRemove('nonsense'), false);
 
-// --- Handing the rest of the game over ---------------------------------------
+// --- The three ways of reading the result out --------------------------------
 //
-// "Complete game" is the one entry in a moves list that ADVANCES the game --
-// all the way to done, in its own time, saying a line every thirty seconds and
-// sending prizes behind them. Everything else in a moves list repeats
-// something inside its stage.
+// WHAT THIS REPLACED. `prizes` offered four presses, two of which read the
+// winners out, and the only way to read the losers was a button called
+// "Complete game" -- so the thing a host could not do was tell them apart.
+// COwliCK, 2026-12-18: "it's confusing what to push."
 //
-// So the thing worth pinning is not where it is but that it cannot be pressed
-// by accident: a confirm, in both stages that offer it, in the same words.
-// Getting that wrong does not look wrong -- it looks like a button.
+// SO WHAT IS PINNED IS THAT THEY ARE DISTINGUISHABLE. Three reads, the same
+// three in both stages the server takes them from, each naming what it says to
+// the room, and no two labels alike. A label is the whole of what a host has to
+// go on, and a wrong one does not look wrong -- it looks like a button.
 
-const completeIn = (stage) =>
-	nwi.STAGES[stage].moves.filter((m) => m.to === 'complete');
+check('three ways to read the result out', nwi.READS.length, 3);
+check('and they are the moves the server takes',
+	nwi.READS.map((m) => m.to), ['readlosers', 'readwinners', 'winners']);
 
-check('the tally offers it', completeIn('tally').length, 1);
-check('and so does sending prizes', completeIn('prizes').length, 1);
+check('the tally offers all three', nwi.STAGES.tally.moves, nwi.READS);
+check('and so does sending prizes', nwi.STAGES.prizes.moves, nwi.READS);
 check('and nowhere else does',
-	ORDER.filter((s) => completeIn(s).length > 0), ['tally', 'prizes']);
+	ORDER.filter((s) => nwi.STAGES[s].moves === nwi.READS), ['tally', 'prizes']);
 
-['tally', 'prizes'].forEach((stage) => {
-	const m = completeIn(stage)[0];
-	check(`${stage}'s is marked careful`, m.warn, true);
-	check(`${stage}'s asks first`, m.confirm, nwi.COMPLETE_CONFIRM);
-});
+// NO TWO OF THEM SAY THE SAME THING, which is the entire point of the change.
+check('every label is different',
+	new Set(nwi.READS.map((m) => m.label)).size, 3);
+check('and each says what it reads out', nwi.READS.map((m) => m.label),
+	['Read Losers', 'Winners & Send (SLOW)', 'Winners & Send (FAST)']);
 
-// AND NOTHING ELSE ASKS. A confirm on a move that only repeats something
-// inside its stage is a dialog in the way; the point of the question is that
-// it is rare enough to be read.
-check('only the one move asks anything',
+// AND THE TWO THAT HAND PRIZES OVER SAY SO. COwliCK, 2026-12-18: the winners
+// reads send the prizes as well, and a host has to be able to see which presses
+// move items out of the Display Case. Read Losers says no such thing because
+// it sends no such thing.
+check('the sending reads say Send',
+	nwi.READS.filter((m) => /Send/.test(m.label)).map((m) => m.to),
+	['readwinners', 'winners']);
+
+// WHICH LIST EACH IS ABOUT, since the label carries that count and drawMoves()
+// hides a read with nothing to say. Both winner reads count the winners; only
+// FAST is drawn with none left, because it is also how leftover prizes go out.
+check('the losers read counts the collisions', nwi.READS[0].counts, 'losers');
+check('both winner reads count the winners',
+	[nwi.READS[1].counts, nwi.READS[2].counts], ['winners', 'winners']);
+check('only FAST survives an empty list',
+	nwi.READS.filter((m) => m.needs === 'anyWinner').map((m) => m.to),
+	['winners']);
+
+// AND NONE OF THEM ASKS. The question used to be on Complete game, which was
+// one press that read everything out and closed the game; each of these says
+// one thing and the host can see which. What asks now is Abort Game, and it
+// asks about the people rather than the game -- see prizesOwed().
+check('no read asks before it runs',
 	ORDER.reduce((n, s) => n + nwi.STAGES[s].moves.filter((m) => m.confirm).length, 0),
-	2);
+	0);
 
-check('and it asks in the host\'s words', nwi.COMPLETE_CONFIRM,
-	'Are you sure you want to let the script complete game?');
+// --- The counts the labels carry ---------------------------------------------
+//
+// A READ'S LABEL IS ITS COUNT, and the count is the host's answer to "have I
+// done this already". It is counted on the page off the rows in the two result
+// boxes, and the server counts the same two lists the same way
+// (nwiCompleteLeft, through nwiScopeSays) -- so what is pinned here is the
+// page's half of a number that exists twice.
+
+const counted = { contested: [{ announced: false }, { announced: true }],
+	winners: [{ announced: false }, { announced: false }, { announced: true }] };
+
+check('unread collisions are counted', nwi.stillToRead(counted, 'losers'), 1);
+check('and unread winners', nwi.stillToRead(counted, 'winners'), 2);
+// A TICKED ROW IS A ROW ALREADY SAID. The host named them in the story, so the
+// read does not owe the room that line -- which is what the tick is for.
+check('everything ticked leaves nothing to read',
+	nwi.stillToRead({ winners: [{ announced: true }] }, 'winners'), 0);
+// An empty game must answer nought rather than throwing: `prizes` is drawn
+// before anything is in either box.
+check('an empty game reads out nothing', nwi.stillToRead({}, 'losers'), 0);
+
+// --- Who is still owed a prize -----------------------------------------------
+//
+// What Abort Game asks about. The four-way read of `sent` is drawWinners()':
+// `ok` and `dry` are gone, anything else -- failed, half-finished, or no row at
+// all -- is a prize that has not reached somebody who was told in front of a
+// room that they had won it.
+
+check('a winner with no sent row is owed',
+	nwi.prizesOwed({ winners: [{}] }), 1);
+check('a sent prize is not',
+	nwi.prizesOwed({ winners: [{ sent: 'ok|1764700000' }] }), 0);
+check('nor is a dry run',
+	nwi.prizesOwed({ winners: [{ sent: 'dry|1764700000' }] }), 0);
+check('a failed send is owed',
+	nwi.prizesOwed({ winners: [{ sent: 'failed|could not take it out' }] }), 1);
+// "sending" IS A TRY THAT DID NOT FINISH, and the commonest thing a host is
+// looking at when a send kills the script. Abort must ask about it.
+check('and so is one that never finished',
+	nwi.prizesOwed({ winners: [{ sent: 'sending|1764700000' }] }), 1);
+
+// BOTH GAMES, off whichever list holds this one's winners. Everybody Wins It
+// keeps its own, and Abort is drawn in every stage of both -- reading only the
+// Nobody Wants It tally would ask nothing at all on the game where the host has
+// just announced eleven winners by hand.
+check('Everybody Wins It is counted off its own winners',
+	nwi.prizesOwed({ mode: 'ewi', winners: [],
+		ewi: { won: [{}, { sent: 'ok|1' }] } }), 1);
+check('and a game with nobody owed asks nothing',
+	nwi.prizesOwed({ mode: 'ewi', winners: [], ewi: { won: [] } }), 0);
 
 // --- Where a row can be marked as announced ----------------------------------
 //
@@ -216,10 +296,12 @@ check('a run that has said nothing yet goes now', nwi.nextIn(0, 1000),
 // --- One flash, one button ----------------------------------------------------
 //
 // The word that says "Copied" is kept by key (copiedState in nwi_common.js),
-// and there are four copy buttons now -- the names and the prize in each of
-// the two result boxes, two of them on the same row. Two buttons sharing a key
-// would both light up and the host would not know which one took, which is the
-// exact failure the "Not copied" state exists to prevent.
+// and there are eight copy buttons now -- the names and the prize in each of
+// the two result boxes, and again in each of Everybody Wins It's two, with two
+// of them on every such row. Two buttons sharing a key would both light up and
+// the host would not know which one took, which is the exact failure the "Not
+// copied" state exists to prevent -- and a game whose rounds and winners are
+// drawn at the same time as a tally's would hit it on the same page.
 //
 // READ OUT OF THE SOURCE, because the keys are built at four call sites and
 // there is nothing to export. It is the prefixes that have to differ; the row's
@@ -229,7 +311,7 @@ const source = require('fs').readFileSync(
 const prefixes = (source.match(/copyCell\('([a-z]+):'/g) || [])
 	.map((m) => m.replace(/^copyCell\('|:'$/g, ''));
 
-check('four cells copy', prefixes.length, 4);
+check('eight cells copy', prefixes.length, 8);
 check('and no two of them share a key',
 	new Set(prefixes).size, prefixes.length);
 
@@ -589,5 +671,124 @@ check('nothing but digits and separators comes out',
 	/^[a-z]+(\|\d+,\d+)*$/.test(
 		nwi.extraRow('mystery', [{ id: 42, many: 11 }])), true);
 
+
+// --- Everybody Wins It's own stages ------------------------------------------
+//
+// THE OVERLAY, NOT A SECOND TABLE. stageOf() takes the mode now, and what it
+// must do is leave Nobody Wants It alone: the two games share their signups,
+// their ladder and their shelf, and only the three stages after the picks
+// differ. A regression here is silent -- the console simply draws the other
+// game's buttons -- so the shared stages are pinned as hard as the changed
+// ones.
+
+ORDER.forEach((stage) => {
+	if (['picks', 'tally', 'prizes'].indexOf(stage) !== -1) return;
+	check(`${stage} is the same game either way`,
+		nwi.stageOf(stage, 'ewi'), nwi.STAGES[stage]);
+});
+
+check('with no mode at all it is Nobody Wants It',
+	nwi.stageOf('prizes'), nwi.STAGES.prizes);
+check('and an unknown mode is too',
+	nwi.stageOf('prizes', 'nonsense'), nwi.STAGES.prizes);
+
+// WHAT THE PICKS STAGE IS CALLED, because a host reading "Picks are open" in a
+// game whose players send five names each is reading about the other game.
+check('the picks are lists', nwi.stageOf('picks', 'ewi').title, 'Lists are open');
+check('and closing them is still the way out',
+	nwi.stageOf('picks', 'ewi').out.to, 'tally');
+
+// ALL THREE READS ARE GONE, which is the load-bearing half of the overlay:
+// nwiWinners() and nwiCompleteScoped() both refuse an Everybody Wins It game
+// (they are built out of nwiTally(), which this game never writes), so a button
+// offering any of them is a button that does nothing and says nothing. Pinned
+// against READS itself rather than against a list written out here, so a fourth
+// read added to the row cannot slip into this game unnoticed.
+['tally', 'prizes'].forEach((stage) => {
+	const moves = nwi.stageOf(stage, 'ewi').moves.map((m) => m.to);
+	const reads = nwi.READS.map((m) => m.to);
+	check(`${stage} offers no tally moves`,
+		moves.filter((m) => reads.indexOf(m) !== -1), []);
+	check(`${stage} offers nothing at all`, moves, []);
+});
+check('and the rounds end in Finish like any other game',
+	nwi.stageOf('prizes', 'ewi').out.to, 'finish');
+
+// EVERY ROUND MOVE THE PAGE CAN SEND IS ONE THE SERVER ANSWERS, read out of
+// nwi_api.ash's own switch. Same reason the channel rows above are pinned
+// against its `set` whitelist: a move name the dispatch does not hold is
+// refused server-side, so the button is inert and says nothing about why.
+const api = require('fs').readFileSync(
+	require('path').join(__dirname, '..', 'relay', 'nwi_api.ash'), 'utf8');
+const dispatched = (api.match(/case "([a-z]+)":/g) || [])
+	.map((m) => m.replace(/^case "|":$/g, ''));
+
+check('six round moves', nwi.EWI_MOVES.length, 6);
+check('and the server answers every one',
+	nwi.EWI_MOVES.filter((m) => dispatched.indexOf(m) === -1), []);
+
+// AND THE NAMES THE BUTTONS ACTUALLY SEND, read out of the source the way the
+// copy prefixes above are.
+//
+// WITHOUT THIS THE CHECK ABOVE PINS NOTHING. EWI_MOVES is referenced by its
+// own declaration, the exports line and this file -- nowhere else. What the
+// buttons send is five string literals at five call sites, so a typo in any
+// of them is a button that answers "unknown move" and nothing else, which is
+// exactly the failure the list was written to prevent, and the list would
+// still have agreed with the server perfectly. REMOVABLE and ANNOUNCEABLE are
+// different in kind: canRemove() and canAnnounce() read those, so pinning
+// them pins behaviour.
+const sent = (source.match(/move\('(ewi[a-z]+)'/g) || [])
+	.map((m) => m.replace(/^move\('|'$/g, ''));
+check('every move name the page sends is one of them',
+	sent.filter((m) => nwi.EWI_MOVES.indexOf(m) === -1), []);
+check('and the server answers each of those too',
+	sent.filter((m) => dispatched.indexOf(m) === -1), []);
+check('and every one of them is sent from somewhere',
+	nwi.EWI_MOVES.filter((m) => sent.indexOf(m) === -1), []);
+
+// AND NOTHING THE STAGE TABLE OFFERS IS UNANSWERED EITHER, in either game --
+// the same check, one level up, now that there are two tables to get wrong.
+['nwi', 'ewi'].forEach((mode) => {
+	ORDER.forEach((stage) => {
+		const st = nwi.stageOf(stage, mode);
+		const names = st.moves.map((m) => m.to).concat(st.out ? [st.out.to] : []);
+		check(`${mode}/${stage}'s buttons all reach the server`,
+			names.filter((m) => dispatched.indexOf(m) === -1), []);
+	});
+});
+
+// --- Which games the folded views may read -----------------------------------
+//
+// By Item and By Player fold every game's prize rows into one index, and an
+// Everybody Wins It game's rows name the winner alone -- a roll's losers are
+// not in the record once the die has landed. Folding the two together would
+// give both views a "wanted by" column that means one thing on some rows and
+// another on others, so those games are left out and the count says so.
+
+const mixed = [
+	{ id: '1', mode: 'nwi', prizes: [] },
+	{ id: '2', mode: 'ewi', prizes: [] },
+	{ id: '3', prizes: [] },
+	{ id: '4', mode: 'ewi', prizes: [] }
+];
+
+check('the folded views read the other game only',
+	hist.foldable(mixed).map((g) => g.id), ['1', '3']);
+check('and say how many they left out', hist.skipped(mixed), 2);
+
+// A GAME WITH NO MODE AT ALL IS FOLDED IN, which is the load-bearing half:
+// every game played before 2026-12-13 has no mode row, and dropping those
+// would empty both views of their whole history.
+check('a game from before the modes is read',
+	hist.foldable([{ id: '9', prizes: [] }]).length, 1);
+
+// THE SUMMARY IS THE LAST THING IN THE FILE, and it has to be: `check()` only
+// counts, and nothing reads the count again. Written in the middle, every
+// check below it prints its own FAIL and then exits 0 -- which is exactly what
+// happened when this game's checks were appended on 2026-12-13, to a file
+// whose summary had always been its own last line. Eighty-eight checks ran
+// outside the result for as long as it took somebody to read the file.
+// Anything added from here on goes ABOVE this.
 if (bad === 0) console.log('nwi relay: all checks passed');
 else { console.log(`${bad} check(s) failed`); process.exit(1); }

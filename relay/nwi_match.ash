@@ -104,9 +104,7 @@ string nwiNormal(string text) {
 	out = create_matcher("[^a-z0-9 ]+", out).replace_all(" ");
 	out = create_matcher("\\s+", out).replace_all(" ");
 	out = out.replace_string("  ", " ");
-	// trim
-	while (out.starts_with(" ")) out = out.substring(1);
-	while (out.ends_with(" ")) out = out.substring(0, out.length() - 1);
+	out = nwiTrim(out);
 	if (out.starts_with("the ")) out = out.substring(4);
 	if (out.starts_with("a ")) out = out.substring(2);
 	if (out.starts_with("an ")) out = out.substring(3);
@@ -340,6 +338,24 @@ nwi_match nwiMatch(string said, nwi_prize [item] shelf) {
 // CAPPED, because the caller cannot promise a short list: a player who sends
 // one letter can match a whole shelf, and forty names is four private messages
 // nobody reads.
+// THE SAME, WITH "and" -- for a list of things that are all true at once (the
+// entries that failed) rather than a list of guesses (the near misses). Same
+// cap, same reason.
+string nwiAndList(string [int] names) {
+	int n = count(names);
+	if (n == 0) return "";
+	int show = n > 6 ? 6 : n;
+	string list = "";
+	foreach i, name in names {
+		if (i >= show) break;
+		if (list == "") list = "\"" + name + "\"";
+		else if (i == show - 1 && n == show) list = list + " and \"" + name + "\"";
+		else list = list + ", \"" + name + "\"";
+	}
+	if (n > show) list = list + " and " + (n - show) + " more";
+	return list;
+}
+
 string nwiOrList(string [int] names) {
 	int n = count(names);
 	if (n == 0) return "";
@@ -383,8 +399,160 @@ string nwiPickRefusal(nwi_match got, int onShelf) {
 	}
 	string near = nwiNearText(got.near);
 	if (near == "") {
-		near = nwiFill(nwiSayPickNoneClose(), "command", nwiShelfCommand());
+		// The same off-switch test the list path makes, for its reason.
+		if (nwiShelfCommandOn()) {
+			near = nwiFill(nwiSayPickNoneClose(), "command", nwiShelfCommand());
+		} else {
+			near = nwiSayPickNoneCloseOff();
+		}
 		near = nwiFill(near, "n", onShelf.to_string());
 	}
 	return nwiFill(nwiSayPickUnmatched(), "near", near);
+}
+
+// THE SAME REFUSAL FOR A RANKED LIST, which cannot borrow the one above.
+//
+// `nwiSayPickUnmatched()` says "I couldn't find THAT on the shelf", and `that`
+// is answerable when one item was sent and unanswerable when five were: a
+// player reading it has no way to know which of their five the script choked
+// on. So this names the words back. The whole list is refused and nothing is
+// recorded -- COwliCK, 2026-12-13 -- so it also has to say that, or a player
+// reads a grumble about one entry and assumes the other four went in.
+//
+// SHARES THE SPLIT AND NOT THE SENTENCES. `several`, `near` and `nothing
+// close` are the same three cases nwiPickRefusal() answers, decided the same
+// way off the same nwi_match; only the words differ, and they differ because
+// the remedy does -- there, send one name; here, send the list again.
+// AND THE SAME, WHEN MORE THAN ONE ENTRY FAILED. Separate from the one below
+// rather than a fourth branch inside it, because with several failures there
+// is nothing useful to say about near misses: they would be about one of the
+// failed entries and silent about the rest, which reads as the script having
+// only noticed one.
+string nwiListRefusalMany(string [int] bad) {
+	return nwiFill(nwiSayEwiListRefusedMany(), "words", nwiAndList(bad));
+}
+
+string nwiListRefusal(nwi_match got, int onShelf, string words) {
+	string line;
+	if (count(got.several) > 1) {
+		// SEVERAL EXACT HITS, which the pick path has always answered with a
+		// sentence of its own and this used to fold into the near-miss one.
+		line = nwiFill(nwiSayEwiListSeveral(), "items", nwiOrList(got.several));
+		line = nwiFill(line, "n", count(got.several).to_string());
+		return nwiFill(line, "words", words);
+	}
+	if (count(got.near) == 0) {
+		// AND ONLY OFFER THE COMMAND IF IT IS ONE. See
+		// nwiSayPickNoneCloseOff() for the loop this closes.
+		if (nwiShelfCommandOn()) {
+			line = nwiFill(nwiSayEwiListRefusedNone(), "command",
+				nwiShelfCommand());
+		} else {
+			line = nwiSayEwiListRefusedNoneOff();
+		}
+		line = nwiFill(line, "n", onShelf.to_string());
+	} else {
+		line = count(got.near) == 1
+			? nwiSayEwiListRefusedOne()
+			: nwiSayEwiListRefused();
+		line = nwiFill(line, "items", nwiOrList(got.near));
+	}
+	return nwiFill(line, "words", words);
+}
+
+// --- A ranked list, read ------------------------------------------------------
+//
+// Everybody Wins It's pick: "spice melange, pottery hat, foul line" in one
+// private message, best first. COwliCK, 2026-12-13, on how it arrives:
+// "comma separated in chat".
+//
+// WHY A COMMA AND NOTHING ELSE. A KoL chat message is one line -- there is no
+// newline to split on -- and an item name can hold almost anything except a
+// comma: KoLmafia's items.txt is tab-separated and `nwi results` is read by
+// eye, but the real guarantee is KoL's own, since a comma inside a name would
+// break the game's own inventory pages. Semicolons and " and " were considered
+// and left out: a player who writes "A and B" gets one failed entry and a
+// sentence telling them what to fix, which is better than a separator nobody
+// announced quietly doing something else.
+
+record nwi_listread {
+	boolean ok;
+	int [int] ids;      // resolved, deduplicated, best first
+	string named;       // their names in that order, for reading back
+	string failed;      // the FIRST entry that could not be read, as typed
+	nwi_match near;     // what the matcher made of that entry
+	string [int] bad;   // every entry that could not be read, in order
+};
+
+nwi_listread nwiReadList(string said, nwi_prize [item] shelf) {
+	nwi_listread out;
+	boolean [int] seen;
+	int n = 0;
+	foreach i, piece in said.split_string(",") {
+		// NOT MY_NAME'S JOB TO TIDY: trimmed because a comma list is typed
+		// by a person and "a, b ,c" is what people type. nwiTrim() is in
+		// nwi_prefs.ash now -- four files had their own copy.
+		string want = nwiTrim(piece);
+		// A TRAILING COMMA IS NOT AN ENTRY. "a, b," and "a,,b" are both things
+		// people send, and refusing a list over an empty piece would be
+		// refusing it over punctuation.
+		if (want == "") continue;
+		nwi_match got = nwiMatch(want, shelf);
+		if (got.what == $item[none]) {
+			// THE WHOLE LIST GOES, which is COwliCK's decision of 2026-12-13
+			// over keeping the entries that did read. The reason it is the
+			// safer of the two: a player who sent five and had four taken has
+			// no way to see which four without reading carefully, and the
+			// ranking they get is not the ranking they sent.
+			// NOTHING COMES BACK RESOLVED, and the entries that read before
+			// this one are thrown away here rather than left in the record
+			// for the caller to ignore. `ok` already says not to use them,
+			// but a half-filled list in a field named `ids` is the exact
+			// confusion the all-or-nothing rule exists to prevent, and the
+			// next reader of this record will not be the one who wrote it.
+			// EVERY ENTRY THAT FAILED, not the first one. The whole list is
+			// discarded either way, so reading to the end costs one loop and
+			// saves a player with three bad entries from learning about them
+			// one round trip at a time -- which the refusal made worse by
+			// saying "with that one fixed".
+			// EVERY ENTRY THAT FAILED, not the first one. The whole list is
+			// discarded either way, so reading to the end costs one loop and
+			// saves a player with three bad entries from learning about them
+			// one round trip at a time -- which the refusal made worse by
+			// telling them to fix "that one".
+			//
+			// `failed` STAYS THE FIRST, so the near misses beside it are
+			// about the entry it names; `bad` carries them all, and the
+			// refusal reads from whichever fits. See nwiListRefusal().
+			nwi_listread no;
+			no.failed = want;
+			no.near = got;
+			no.bad[0] = want;
+			int b = 1;
+			foreach j, rest in said.split_string(",") {
+				if (j <= i) continue;
+				string more = nwiTrim(rest);
+				if (more == "") continue;
+				if (nwiMatch(more, shelf).what != $item[none]) continue;
+				no.bad[b] = more;
+				b = b + 1;
+			}
+			return no;
+		}
+		int id = got.what.to_int();
+		// DUPLICATES GO QUIETLY. COwliCK, 2026-12-13: "echo back the cleaned
+		// up picks to the user but drop silently". A name twice in a list is
+		// a rank that cannot be reached -- the first one wins the prize or
+		// nobody does -- so there is nothing for a player to decide and
+		// nothing worth an extra sentence.
+		if (seen contains id) continue;
+		seen[id] = true;
+		out.ids[n] = id;
+		out.named = out.named == ""
+			? nwiItemName(got.what)
+			: out.named + ", " + nwiItemName(got.what);
+		n = n + 1;
+	}
+	out.ok = n > 0;
+	return out;
 }

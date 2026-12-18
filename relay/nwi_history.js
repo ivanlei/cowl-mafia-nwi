@@ -108,7 +108,12 @@
 	var H_OUT = {
 		won: 'won',
 		nobody: 'nobody',
-		unwanted: 'unwanted'
+		unwanted: 'unwanted',
+		// EVERYBODY WINS IT'S FOURTH, and a word rather than a relabelling at
+		// the one call site that happens to know the mode: hPrizeRow() has no
+		// game to switch on, so the token has to carry it. Nobody turned
+		// these down -- see nwi_history.ash.
+		leftover: 'left over'
 	};
 
 	function hCount(g, which) {
@@ -207,7 +212,14 @@
 			};
 			who.appendChild(btn);
 		} else {
-			who.appendChild(el('span', 'nwi-quiet', 'nobody picked it'));
+			// WHAT NOBODY HAVING IT MEANS DEPENDS ON THE GAME. In Nobody
+			// Wants It an empty `who` means exactly what it says. In
+			// Everybody Wins It it means only that no round reached this
+			// prize -- players may well have ranked it -- so the flat
+			// statement was false on rows the summary above already called
+			// "left over".
+			who.appendChild(el('span', 'nwi-quiet',
+				p.outcome === 'leftover' ? 'not reached' : 'nobody picked it'));
 		}
 		tr.appendChild(who);
 		hPrizeOutcome(tr, p);
@@ -243,13 +255,32 @@
 				drawHistory();
 			}, 'nwi-link'));
 			if (g.phase !== 'done') td.appendChild(el('span', 'nwi-quiet', ' \u00b7 ' + g.phase));
+			// WHICH GAME IT WAS, on the row rather than only inside it. A
+			// night of Everybody Wins It reads as a freakishly good night of
+			// Nobody Wants It otherwise -- forty won, nought contested -- and
+			// the number that explains it is not a number.
+			if (g.mode === 'ewi') {
+				td.appendChild(el('span', 'nwi-quiet', ' \u00b7 Everybody Wins It'));
+			}
 			tr.appendChild(td);
 			var tags = el('td', 'nwi-htags');
 			tags.appendChild(el('span', 'nwi-out-won', hCount(g, 'won') + ' won'));
+			// `nobody` IS NOT A THING THAT HAPPENS IN THE OTHER GAME, so the
+			// tag is left off rather than drawn as a nought: "0 nobody" on a
+			// game that cannot have any reads as a fact about that night.
+			if (g.mode !== 'ewi') {
+				tags.appendChild(document.createTextNode(' \u00b7 '));
+				tags.appendChild(el('span', 'nwi-out-nobody', hCount(g, 'nobody') + ' nobody'));
+			}
 			tags.appendChild(document.createTextNode(' \u00b7 '));
-			tags.appendChild(el('span', 'nwi-out-nobody', hCount(g, 'nobody') + ' nobody'));
-			tags.appendChild(document.createTextNode(' \u00b7 '));
-			tags.appendChild(el('span', 'nwi-out-unwanted', hCount(g, 'unwanted') + ' unwanted'));
+			// COUNTED BY THE TOKEN THE GAME ACTUALLY EMITS. This used to be
+			// one count and two labels; now a leftover carries its own
+			// outcome (so the rows inside agree with this line), and counting
+			// `unwanted` in an Everybody Wins It game would always say 0.
+			tags.appendChild(el('span', 'nwi-out-unwanted',
+				g.mode === 'ewi'
+					? hCount(g, 'leftover') + ' left over'
+					: hCount(g, 'unwanted') + ' unwanted'));
 			tr.appendChild(tags);
 			table.appendChild(tr);
 
@@ -264,7 +295,11 @@
 					g.prizes.forEach(function (p) { hPrizeRow(inner, p); });
 					cell.appendChild(inner);
 				}
-				if (g.nopick.length) note(cell, 'In and never picked: ' + g.nopick.join(', '));
+				if (g.nopick.length) {
+					note(cell, (g.mode === 'ewi'
+						? 'In and never sent a list: '
+						: 'In and never picked: ') + g.nopick.join(', '));
+				}
 				// `gone` is {who, shown} now, not a bare name -- joining it
 				// straight would print [object Object] on the row of a game
 				// somebody was kicked from.
@@ -373,6 +408,34 @@
 	}
 
 	// item name -> every shelf it has been on
+	// EVERYBODY WINS IT'S GAMES ARE LEFT OUT OF BOTH INDEXES, which is the
+	// decision COwliCK's "just mark the mode and show winners" settles: in
+	// those games a prize row's `who` is the winner alone, because a roll's
+	// losers are not in the record once the die has landed, while in every
+	// other game it is everybody who wanted it. Folding the two together
+	// would give both views a column that means one thing on some rows and
+	// another on others -- "wanted by 1" for a prize eight people rolled for.
+	//
+	// SAID ON THE PAGE RATHER THAN DONE QUIETLY: hByItem() and hByPlayer()
+	// each note how many games they left out. See nwi_history.ash, which does
+	// not write a losers list for them.
+	// The sentence both views end their count with. Empty when there is
+	// nothing to say, so a host who has never run one is never told about it.
+	function hLeftOut() {
+		var n = skipped(history.games);
+		return n ? ' ' + countWord(n, 'Everybody Wins It game')
+			+ ' left out: those name a winner and not everybody who wanted it.'
+			: '';
+	}
+
+	function foldable(games) {
+		return games.filter(function (g) { return g.mode !== 'ewi'; });
+	}
+
+	function skipped(games) {
+		return games.length - foldable(games).length;
+	}
+
 	function itemIndexOf(games) {
 		// Object.create(null), not {} -- see hPlayerIndex(). Item names come
 		// from KoL rather than from a player, so none of them is "constructor"
@@ -389,13 +452,14 @@
 	}
 
 	function hItemIndex() {
-		return itemIndexOf(history.games);
+		return itemIndexOf(foldable(history.games));
 	}
 
 	function hByItem(body) {
 		var by = hItemIndex();
 		var names = Object.keys(by);
-		note(body, countWord(names.length, 'item') + ' have been on a shelf.');
+		note(body, countWord(names.length, 'item') + ' have been on a shelf.'
+			+ hLeftOut());
 		hFinder(body, 'An item that has been a prize\u2026',
 			names.map(function (n) {
 				return { name: n, n: by[n].length, note: by[n].length + ' shelves' };
@@ -494,13 +558,14 @@
 	// prototype trap and the shared-nickname merge are both decisions about
 	// keys, which is exactly the kind of thing a test can state in a line.
 	function hPlayerIndex() {
-		return playerIndexOf(history.games);
+		return playerIndexOf(foldable(history.games));
 	}
 
 	function hByPlayer(body) {
 		var by = hPlayerIndex();
 		var names = Object.keys(by);
-		note(body, countWord(names.length, 'player') + ' have been in a game.');
+		note(body, countWord(names.length, 'player') + ' have been in a game.'
+			+ hLeftOut());
 		// name is KoL's, alt is the nickname -- the other way round to before,
 		// because `name` is what hFinder hands back as the key and the key is
 		// now KoL's name. nameHit() searches both, so either still finds them.
@@ -561,7 +626,8 @@
 
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = { H_OUT: H_OUT, hCount: hCount, HEADING: HEADING,
-			playerIndexOf: playerIndexOf, itemIndexOf: itemIndexOf };
+			playerIndexOf: playerIndexOf, itemIndexOf: itemIndexOf,
+			foldable: foldable, skipped: skipped };
 	}
 	if (typeof document === 'undefined') return;
 

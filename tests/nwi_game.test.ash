@@ -89,7 +89,14 @@ void main() {
 	//
 	// The record was never in danger: a game is one file named for the second
 	// it started and this writes its own. It is the two preferences saying
-	// WHICH game is live that cannot be shared with a real one.
+	// WHICH game is live that cannot be shared with a real one -- and the
+	// INDEX, which this missed until 2026-12-14, when a run in COwliCK's own
+	// root (the only place this suite can run, since it needs the login) put a
+	// game played by nwiPlayer* names on their history page and it had to come
+	// off by hand. tests/nwi_results.test.ash's header has the reasoning for
+	// why putting the index back with buffer_to_file is right where rewriting
+	// it otherwise is not; the orphaned record file stays on disk, unreachable,
+	// because an id missing from the index is a game no script can open.
 	string live = nwiPhase();
 	if (live != "idle" && live != "done") {
 		print("nwi_game: a game is live (" + live + ") -- not running over it.", "red");
@@ -98,8 +105,11 @@ void main() {
 	}
 
 	string wasDry = get_property("nwiDryRun");
+	string wasMode = get_property("nwiMode");
 	string wasPhase = get_property("nwiPhase");
 	string wasGame = get_property("nwiGameId");
+	// Read before this opens anything, and written back at the end.
+	buffer wasIndex = file_to_buffer("data/nwi_games.txt");
 
 	// AND THE SETTINGS IT LEANS ON ARE PINNED, not inherited. Every one of
 	// these is something a host changes from the page, so a test that reads
@@ -125,6 +135,13 @@ void main() {
 	set_property("nwiPlayIn", "talkie");
 
 	set_property("nwiDryRun", "true");
+	// AND WHICH GAME THIS IS, pinned like every other preference above and for
+	// their reason: a host's own setting must not decide what a test means.
+	// This one is newer than the rest and bit immediately -- a live install
+	// with nwiMode = ewi opened this test's game as Everybody Wins It, so
+	// every pick below was read as a ranked list and fourteen checks failed
+	// with nothing wrong in the code they were about. Measured 2026-12-13.
+	set_property("nwiMode", "nwi");
 	set_property("nwiPhase", "idle");
 	set_property("nwiGameId", "");
 
@@ -720,7 +737,17 @@ void main() {
 	check("the winner list goes out", winners.ok, true);
 	check("naming a winner and their prize",
 		winners.said[0].contains_text("nwiPlayerTrowel (Hodgman's blanket)"), true);
-	check("and reading it moves on to the prizes", nwiPhase(), "prizes");
+	// AND IT IS THE END OF THE EVENING, which it did not use to be: this move
+	// read the winners out, sent the prizes and left the game standing in
+	// `prizes` for a Finish nobody had a reason to press. COwliCK, 2026-12-18,
+	// put the thank-you and the close at the end of each winners run.
+	//
+	// IT PASSES THROUGH `prizes` ON THE WAY, which is not visible here and
+	// matters: the sends happen in that stage (nwiSendOne refuses outside it),
+	// so a close that skipped it would send nothing. What is checked is where
+	// it comes to rest.
+	check("and reading it out closes the game", nwiPhase(), "done");
+	check("thanking the room on the way", nwiThanked(nwiRead()), true);
 
 	// AND THE LINE OUTLIVES THE SENDS. The check above reads `said`, which is
 	// where a DRY RUN's line goes and where this suite's does. Live, the line
@@ -779,12 +806,19 @@ void main() {
 		nwiSentCount("nwiPlayerTrowel"), 7);
 	check("the note says how many went", winners.note.contains_text("3 sent"), true);
 
-	// Pressing it again must not send a second time. In a real run
-	// nwiPrizeSent() refuses on the "ok" record; here the point is that it
-	// stays one game's worth of prizes and does not multiply.
+	// PRESSING IT AGAIN IS NOW REFUSED, because there is no longer a game to
+	// press it in: everybody was paid, so the run closed. The resume this move
+	// used to offer is still there and is reached the other way round -- a
+	// failed send leaves the game in `prizes` (see the `stuck` guard in
+	// nwiWinners()), and that is the only state in which pressing again has
+	// anything to do. Pinned as a refusal rather than left out, since "allowed"
+	// and "refused" differ here only by whether a prize is owed.
 	nwi_move twice = nwiWinners();
-	check("reading them out again is allowed", twice.ok, true);
-	check("and the stage has not moved", nwiPhase(), "prizes");
+	check("reading them out again is refused once the game is closed",
+		twice.ok, false);
+	check("and says why", twice.why,
+		"the winners are read out after the picks close");
+	check("and nothing moved", nwiPhase(), "done");
 
 	// A pick arriving now is a player talking, not a pick.
 	string was = picked("nwiPlayerTrowel");
@@ -792,7 +826,10 @@ void main() {
 	check("a message after the picks close changes nothing",
 		picked("nwiPlayerTrowel"), was);
 
-	check("the game finishes", nwiFinish().ok, true);
+	// AND FINISH HAS NOTHING LEFT TO DO. It is the quiet close, for a host who
+	// read everything out themselves; a game the winners run has already closed
+	// is refused by it, which is the same answer as pressing it twice.
+	check("finishing an already-closed game is refused", nwiFinish().ok, false);
 	check("and nothing is live", nwiPhase(), "done");
 
 	// --- Stages cannot be skipped or wound back -------------------------------------------
@@ -811,8 +848,10 @@ void main() {
 	set_property("nwiAnnounceEvery", wasEvery);
 	set_property("nwiNicknames", wasNicks);
 	set_property("nwiDryRun", wasDry);
+	set_property("nwiMode", wasMode);
 	set_property("nwiPhase", wasPhase);
 	set_property("nwiGameId", wasGame);
+	buffer_to_file(wasIndex, "data/nwi_games.txt");
 
 	if (failures == 0) print("nwi_game: all cases passed", "green");
 	else print(failures + " failure(s)", "red");

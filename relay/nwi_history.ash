@@ -54,9 +54,15 @@ void nwiHistoryGame(buffer out, string id) {
 	out.append("{\"id\":" + nwiQuote(id));
 	out.append(",\"when\":" + nwiQuote(nwiWhen(id)));
 	out.append(",\"phase\":" + nwiQuote(rows contains "phase" ? rows["phase"] : ""));
+	// WHICH GAME IT WAS. COwliCK, 2026-12-13: "just mark the mode and show
+	// winners." Every game before 2026-12-13 has no `mode` row and is a
+	// Nobody Wants It game, which is what nwiEwi() answers for one.
+	boolean ewi = nwiEwi(rows);
+	out.append(",\"mode\":" + nwiQuote(ewi ? "ewi" : "nwi"));
 
 	nwi_player [string] all = nwiPlayers(rows);
 	nwi_pick [string] picks = nwiPicks(rows);
+	nwi_list [string] lists = nwiLists(rows);
 	nwi_tally got = nwiTally(rows);
 	nwi_prize [item] shelf = nwiShelf(rows);
 
@@ -86,11 +92,74 @@ void nwiHistoryGame(buffer out, string id) {
 	f = true;
 	foreach key, who in all {
 		if (who.state != "in") continue;
-		if ((picks contains key) && picks[key].item > 0) continue;
+		// EITHER GAME'S CHOICE COUNTS AS HAVING CHOSEN -- see nwiChoseFrom()
+		// in nwi_game.ash, which is here so that an Everybody Wins It game
+		// does not come back with every player down as having never picked.
+		if (nwiChoseFrom(picks, lists, ewi, key)) continue;
 		nwiComma(out, f); f = false;
 		out.append(nwiQuote(nwiShown(who.name)));
 	}
 	out.append("]");
+
+	// THE OTHER GAME'S PRIZES, read off its `won:` rows rather than folded out
+	// of picks. Two outcomes where Nobody Wants It has three: a prize was won
+	// or it was never given out. "Nobody gets this" cannot happen here -- that
+	// is the rule this game exists to not have.
+	//
+	// `who` IS THE WINNER AND ONLY THE WINNER, which is why the By Item and By
+	// Player views skip these games (see nwi_history.js): there, `who` means
+	// everybody who wanted it, and a roll's losers are not in the record once
+	// the die has landed. Marking the mode and showing the winners is what
+	// COwliCK asked for, and a column that quietly means something else in
+	// some games is worse than a view that says it leaves them out.
+	if (ewi) {
+		nwi_won [int] won = nwiEwiWon(rows);
+		out.append(",\"prizes\":[");
+		f = true;
+		foreach what, prize in shelf {
+			int key = what.to_int();
+			boolean taken = won contains key;
+			// ABOUT THIS PRIZE, BY FIELD. The picks path below splits the
+			// sent row and requires its id field to match, for the reason
+			// written there -- `ok|11107|308` contains "|308" and would read
+			// as a row about item 308. This game awards one prize per player
+			// (a winner leaves, so nwiEwiContenders stops offering them
+			// anything), so there is no reachable case here either; the same
+			// split costs the same four lines and the comment can stop being
+			// the only thing holding it.
+			string ewiSent = "";
+			if (taken) {
+				string said = nwiPrizeStateIn(rows,
+					nwiEwiNameOf(rows, won[key].player));
+				string [int] field = said.split_string("\\|");
+				if (count(field) > 1 && field[1] == key.to_string()) {
+					ewiSent = said;
+				}
+			}
+			nwiHistoryPrize(out, f, what, prize.count,
+				taken ? nwiEwiNameOf(rows, won[key].player) : "",
+				// `leftover` AND NOT `unwanted`, which is this game's whole
+				// difference here: nobody turned these down. A prize four
+				// people had at rank two and nobody reached is left over, and
+				// the game's own summary row already says "N left over" --
+				// so the rows under it saying "unwanted" contradicted the
+				// line they were folded beneath.
+				taken ? "won" : "leftover",
+				ewiSent);
+			f = false;
+		}
+		// WON BUT NOT ON THE FINAL SHELF, the same case the picks path handles
+		// below and for its reason: a shelf read twice would otherwise lose
+		// half the game.
+		foreach key, win in won {
+			if (shelf contains key.to_item()) continue;
+			nwiHistoryPrize(out, f, key.to_item(), 0,
+				nwiEwiNameOf(rows, win.player), "won", "");
+			f = false;
+		}
+		out.append("]}");
+		return;
+	}
 
 	out.append(",\"prizes\":[");
 	f = true;

@@ -121,6 +121,24 @@ string [string] nwiRead() {
 	return nwiReadGame(nwiGameId());
 }
 
+// --- Which of the two games this is -----------------------------------------
+//
+// OFF THE RECORD AND NOT OFF THE PREFERENCE. nwiStart() wrote `mode` when the
+// game opened; nwiMode() is never asked again while one is running. See
+// nwiMode() in nwi_prefs.ash.
+//
+// A RECORD WITH NO `mode` ROW IS NOBODY WANTS IT, which is what every game
+// recorded before this feature existed is -- so the fifty-odd files already on
+// disk read correctly, and so does a game opened by a console that was sitting
+// open across the update.
+boolean nwiEwi(string [string] rows) {
+	return (rows contains "mode") && rows["mode"] == "ewi";
+}
+
+boolean nwiEwi() {
+	return nwiEwi(nwiRead());
+}
+
 // --- Channel lines nothing could say at the time -------------------------------
 //
 // A CHANNEL LINE CAN ONLY BE POSTED BY THE BROWSER. KoLmafia refuses
@@ -215,9 +233,7 @@ string [int] nwiGameIds() {
 	string [int] out;
 	boolean [string] seen;
 	foreach i, raw in file_to_array(NWI_INDEX) {
-		string id = raw;
-		while (id.starts_with(" ")) id = id.substring(1);
-		while (id.ends_with(" ")) id = id.substring(0, id.length() - 1);
+		string id = nwiTrim(raw);
 		if (id == "") continue;
 		if (seen contains id) continue;
 		seen[id] = true;
@@ -287,6 +303,18 @@ string nwiPickKey(string player) {
 	return "pick:" + player.to_lower_case();
 }
 
+// UP HERE WITH THE OTHER TWO KEYS and not down with the rest of the ranked
+// list, which is where it was first written. ASH resolves a call against what
+// it has already read, and nwiKick() and nwiRemove() -- a hundred lines below
+// this and four hundred above the list section -- both clear a player's list
+// along with their pick. The whole file would not compile, which the
+// repository's own gate cannot see (it checks that a name exists SOMEWHERE)
+// and a relay script that will not compile is served as a one-byte 404 with no
+// error anywhere. Measured 2026-12-13, by running the tests headless.
+string nwiListKey(string player) {
+	return "list:" + player.to_lower_case();
+}
+
 nwi_player nwiPlayerFrom(string value) {
 	nwi_player out;
 	string [int] bits = value.split_string("\\" + NWI_SEP);
@@ -327,10 +355,14 @@ nwi_player [string] nwiPlayers() {
 	return nwiPlayers(nwiRead());
 }
 
-boolean nwiIsPlayer(string player) {
-	nwi_player [string] all = nwiPlayers();
+boolean nwiIsPlayerIn(string [string] rows, string player) {
+	nwi_player [string] all = nwiPlayers(rows);
 	string key = player.to_lower_case();
 	return (all contains key) && all[key].state == "in";
+}
+
+boolean nwiIsPlayer(string player) {
+	return nwiIsPlayerIn(nwiRead(), player);
 }
 
 // Returns false when they did not join, so the caller knows whether to say
@@ -382,7 +414,12 @@ void nwiKick(string player) {
 	// Their pick goes with them. A kicked player's choice must not keep an
 	// item out of somebody else's hands -- the whole reason for the kick is
 	// that they never sent one, but a late arrival could have.
+	//
+	// BOTH ROWS, because only one of them is ever written and this does not
+	// know which game it is in. Clearing the one that was never there writes
+	// an empty row nothing reads, which is cheaper than asking.
 	nwiWrite(nwiPickKey(player), "");
+	nwiWrite(nwiListKey(player), "");
 }
 
 // Putting somebody back, which is the other half of a tick rather than a
@@ -422,8 +459,10 @@ void nwiRemove(string player) {
 	who.state = "removed";
 	nwiWrite(nwiKey(player), nwiPlayerTo(who));
 	// Same reason a kick withdraws one: a name that is not in the game must
-	// not be holding an item out of somebody else's hands.
+	// not be holding an item out of somebody else's hands. Both rows, for the
+	// reason nwiKick() gives.
 	nwiWrite(nwiPickKey(player), "");
+	nwiWrite(nwiListKey(player), "");
 }
 
 // THE ROWS-TAKING HALF, which every one of these now has, for the reason
@@ -553,6 +592,173 @@ boolean nwiHasPick(string player) {
 	return (picks contains key) && picks[key].item > 0;
 }
 
+// --- A ranked list, which is Everybody Wins It's pick ------------------------
+//
+// `list:<slug>` AND NOT `pick:<slug>`, which is the one decision in this
+// feature that everything else rests on. nwiPicks(), nwiTally(), nwi results
+// and all three views of the history page fold `pick:` rows, and every one of
+// them reads them under Nobody Wants It's rule -- one pick each, two pickers
+// and nobody gets it. An Everybody Wins It record read that way would hand out
+// prizes by the wrong rule, so it is a row those readers cannot see at all.
+//
+// `ids` is the item ids, comma-joined, IN RANK ORDER, which is the whole of
+// what makes this a ranked list rather than a set. Comma-joined into one field
+// rather than a map in the record, because every other record in this file is
+// flat and a splitter beside it costs less than being the exception.
+//
+// `said` and `state` are the pick record's, field for field and for its
+// reasons: the host reads what somebody wrote better than the matcher does,
+// and a list sent before the shelf is stocked is owed an answer once it is
+// (see nwiRematch).
+record nwi_list {
+	string ids;        // item ids, comma-joined, best first
+	string said;       // what they actually wrote
+	int at;
+	string state;      // held = owed an answer | "" = owed nothing
+};
+
+nwi_list nwiListFrom(string value) {
+	nwi_list out;
+	string [int] bits = value.split_string("\\" + NWI_SEP);
+	if (count(bits) > 0) out.ids = bits[0];
+	if (count(bits) > 1) out.said = bits[1];
+	if (count(bits) > 2 && bits[2].is_integer()) out.at = bits[2].to_int();
+	if (count(bits) > 3) out.state = bits[3];
+	return out;
+}
+
+string nwiListTo(nwi_list list) {
+	return list.ids + NWI_SEP + list.said + NWI_SEP + list.at
+		+ NWI_SEP + list.state;
+}
+
+// The ids, in order, as numbers. Anything that is not a number is dropped
+// rather than answered with a zero: `0` is this file's own word for "held, no
+// item" (see nwiSetPick) and a stray one in a ranked list would be a rank
+// nobody can win.
+int [int] nwiListItems(nwi_list list) {
+	int [int] out;
+	if (list.ids == "") return out;
+	int n = 0;
+	foreach i, bit in list.ids.split_string(",") {
+		if (!bit.is_integer()) continue;
+		int id = bit.to_int();
+		if (id <= 0) continue;
+		out[n] = id;
+		n = n + 1;
+	}
+	return out;
+}
+
+nwi_list [string] nwiLists(string [string] rows) {
+	nwi_list [string] out;
+	foreach key, value in rows {
+		if (!key.starts_with("list:")) continue;
+		// An empty value is a list withdrawn -- see nwiKick.
+		if (value == "") continue;
+		out[key.substring(5)] = nwiListFrom(value);
+	}
+	return out;
+}
+
+nwi_list [string] nwiLists() {
+	return nwiLists(nwiRead());
+}
+
+void nwiSetList(string player, int [int] ids, string said, string state) {
+	nwi_list list;
+	string joined = "";
+	foreach i, id in ids {
+		if (joined != "") joined = joined + ",";
+		joined = joined + id;
+	}
+	list.ids = joined;
+	list.said = said.replace_string(NWI_SEP, " ");
+	list.at = now_to_int() / 1000;
+	list.state = state;
+	nwiWrite(nwiListKey(player), nwiListTo(list));
+}
+
+// Whether they already have a list the shelf could read.
+//
+// nwiHasPick()'s rule, for nwiHasPick()'s reason: a message the matcher cannot
+// read must not overwrite one it could. It matters more here, not less -- a
+// list is five choices rather than one, and losing all five to a typo in a
+// sixth is a worse evening than losing a pick.
+boolean nwiHasList(string player) {
+	nwi_list [string] lists = nwiLists();
+	string key = player.to_lower_case();
+	return (lists contains key) && count(nwiListItems(lists[key])) > 0;
+}
+
+// WHETHER ANYTHING OF THEIRS IS STANDING AS THEIR LIST, read or not -- the
+// question the held window has to ask, where nwiHasList() is the question
+// every other window asks.
+//
+// THE DIFFERENCE IS THE ONE THAT COST A RANKING. Before the case is stocked
+// there is nothing to match against, so a list is kept with no ids and
+// nwiHasList() is false of it -- which let the next thing the player said
+// overwrite it. "cocoa of youth, Hodgman's blanket, pail" and then "how long
+// till it's up?" left the question standing as their list, and when the shelf
+// arrived they were refused for asking it. COwliCK, 2026-12-13: the first one
+// held is the one kept; somebody who really has changed their mind resends
+// once the shelf is up, which is the window where a replacement is answered.
+boolean nwiHasListSaid(string player) {
+	nwi_list [string] lists = nwiLists();
+	string key = player.to_lower_case();
+	return (lists contains key) && lists[key].said != "";
+}
+// --- Reading a list back ---------------------------------------------------------
+
+// A STORED LIST AS THE PLAYER READS IT: the prize names, in rank order,
+// comma-joined.
+//
+// ONE RENDERER, because there are now four places that need these words --
+// the echo when a list is taken, the sentence that says an old list still
+// stands, the roster column and `nwi status` -- and a list said back in two
+// different orders is worse than a list not said back at all.
+//
+// nwiPrizeNameOf(), NOT nwiItemName(): a prize newer than the KoLmafia doing
+// the reading is $item[none], whose name is the word "none", and a player
+// told their first choice is "none" has been told they are getting nothing.
+// See nwiPrizeNameOf() in nwi_game.ash for the day that happened.
+string nwiEwiListNames(nwi_list list) {
+	string out = "";
+	foreach i, id in nwiListItems(list) {
+		if (out != "") out = out + ", ";
+		out = out + nwiPrizeNameOf(id);
+	}
+	return out;
+}
+
+// The same, for a player who may have no list at all -- "" when they have
+// nothing, which is what every caller wants to test anyway.
+string nwiEwiListNamesOf(string [string] rows, string player) {
+	nwi_list [string] lists = nwiLists(rows);
+	string key = player.to_lower_case();
+	if (!(lists contains key)) return "";
+	return nwiEwiListNames(lists[key]);
+}
+
+// --- Has this player chosen? ------------------------------------------------
+//
+// THE ONE QUESTION BOTH GAMES ASK, in the one place both games can be asked
+// it. The nudge, the inactivity kick and the console's "still to choose" box
+// all want it, and all three of them asked `picks contains key && item > 0`
+// directly -- which in an Everybody Wins It game is a question about a row
+// that game never writes, so every player would have looked like a straggler
+// for ever.
+//
+// Takes the picks and lists already read rather than reading them per player:
+// every caller is inside a loop over the roster.
+boolean nwiChoseFrom(nwi_pick [string] picks, nwi_list [string] lists,
+	boolean ewi, string key) {
+	if (ewi) {
+		return (lists contains key) && count(nwiListItems(lists[key])) > 0;
+	}
+	return (picks contains key) && picks[key].item > 0;
+}
+
 // --- The tally --------------------------------------------------------------
 //
 // THE WHOLE GAME, in one rule: an item exactly one person picked goes to that
@@ -677,9 +883,10 @@ void nwiSetAnnounced(string key, boolean said) {
 // one that would go wrong -- a step that half-finished would leave the count
 // right and the work undone.
 //
-//   complete    running | stopped | done
-//   completeat  when the last step was taken, epoch seconds
-//   thanked     set once the last line has been said
+//   complete       running | stopped | done
+//   completeat     when the last step was taken, epoch seconds
+//   completescope  losers | winners -- which half of the finish is running
+//   thanked        set once the last line has been said
 //
 // `completeat` IS WHAT MAKES THE PACE REAL ON BOTH SIDES. The page holds the
 // clock, because the page is the only thing that can speak; the server checks
@@ -688,6 +895,62 @@ void nwiSetAnnounced(string key, boolean said) {
 string NWI_COMPLETE_RUNNING = "running";
 string NWI_COMPLETE_STOPPED = "stopped";
 string NWI_COMPLETE_DONE = "done";
+
+// --- Which half of the finish a run is saying ---------------------------------
+//
+// The finish was always a scoped run with its scope hard-coded to "everything":
+// every collision, then every winner, then the thank-you, behind one button
+// called Complete game. A host at the end of a game wants those halves
+// separately -- the losers read out while they are telling the story, the
+// winners read out once they are ready to hand the prizes over -- and could not
+// have them. COwliCK, 2026-12-18: "the host sometimes wants to just let
+// automation read out the results and end the game. it's confusing what to
+// push."
+//
+// NWI_SCOPE_ALL IS WHAT NO BUTTON SENDS. It is what an empty `completescope`
+// means, so a run started by the old Complete game -- from a page that was
+// already open when this shipped, which is this repository's recurring hazard
+// -- finishes the way it was started instead of silently dropping half of what
+// it still owes a room.
+string NWI_SCOPE_ALL = "";
+string NWI_SCOPE_LOSERS = "losers";
+string NWI_SCOPE_WINNERS = "winners";
+
+// Whether a scope says a given kind of line.
+//
+// THE THANK-YOU BELONGS TO THE WINNERS RUN. COwliCK, 2026-12-18, put it at the
+// end of each winners run rather than on the way out -- so a losers run says it
+// never, and a winners run says it last. A losers run that thanked the room
+// would be closing a game whose prizes nobody has handed over yet.
+boolean nwiScopeSays(string scope, string kind) {
+	if (scope == NWI_SCOPE_ALL) return true;
+	if (scope == NWI_SCOPE_LOSERS) return kind == "loser";
+	if (scope == NWI_SCOPE_WINNERS) return kind == "winner" || kind == "thanks";
+	return false;
+}
+
+// Whether a run thanks the room and closes the game when it runs out.
+//
+// NORMALLY THE SCOPE ANSWERS THIS, and nwiScopeSays() is the answer: a winners
+// run ends the evening and a losers run leaves the game open, because the
+// winners are still to come.
+//
+// EXCEPT IN A GAME NOBODY WON ANYTHING IN, which is not a strange case in a
+// game whose premise is that most people go home with nothing: every prize
+// contested means no winners, so neither winners button is even drawn (see
+// READS in nwi_relay.js -- the fast one is hidden on an empty winner list) and
+// the collisions ARE the whole result. Without this a host could read that
+// game out and then have no way to close it but Abort, which marks the night
+// unfinished in the history for a game that went perfectly. COwliCK,
+// 2026-12-18: "the host shouldn't need to click anything after".
+//
+// IT TAKES THE ROWS because the tally is what decides it, which is also why
+// nwiCompleteLeft() reads it: the number on the button and the lines actually
+// said have to be one answer, and the thank-you is one of those lines.
+boolean nwiScopeEnds(string [string] rows, string scope) {
+	if (nwiScopeSays(scope, "thanks")) return true;
+	return scope == NWI_SCOPE_LOSERS && count(nwiTally(rows).winners) == 0;
+}
 
 string nwiCompleteState(string [string] rows) {
 	return rows contains "complete" ? rows["complete"] : "";
@@ -704,6 +967,16 @@ boolean nwiCompleting(string [string] rows) {
 int nwiCompleteAt(string [string] rows) {
 	if (!(rows contains "completeat")) return 0;
 	return rows["completeat"].is_integer() ? rows["completeat"].to_int() : 0;
+}
+
+// WHICH RUN IS GOING, and NWI_SCOPE_ALL for a record that does not say -- which
+// is every record written before this shipped. See the scope constants above.
+string nwiCompleteScope(string [string] rows) {
+	return rows contains "completescope" ? rows["completescope"] : NWI_SCOPE_ALL;
+}
+
+string nwiCompleteScope() {
+	return nwiCompleteScope(nwiRead());
 }
 
 boolean nwiThanked(string [string] rows) {
@@ -728,27 +1001,36 @@ record nwi_step {
 	string key;
 };
 
-// HOW MANY LINES THE FINISH STILL OWES, counting the thank-you as one.
+// HOW MANY LINES THE RUN STILL OWES, counting the thank-you as one.
 //
-// For the console's status line while the run is going, and for a step's own
-// note. A host watching the script talk on their behalf wants to know how long
-// it has left, and this number is the only honest answer -- it is counted off
-// the same two things nwiNextStep() reads, so it cannot disagree with what
-// actually happens next.
-int nwiCompleteLeft(string [string] rows) {
+// For the console's status line while the run is going, for a step's own note,
+// and for the count each button carries in its own label. A host watching the
+// script talk on their behalf wants to know how long it has left, and this
+// number is the only honest answer -- it is counted off the same two things
+// nwiNextStep() reads, through the same nwiScopeSays(), so it cannot disagree
+// with what actually happens next.
+int nwiCompleteLeft(string [string] rows, string scope) {
 	nwi_tally got = nwiTally(rows);
 	boolean [string] said = nwiAnnounced(rows);
-	int left = nwiThanked(rows) ? 0 : 1;
-	foreach i, id in got.contested {
-		if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
+	int left = (nwiThanked(rows) || !nwiScopeEnds(rows, scope)) ? 0 : 1;
+	if (nwiScopeSays(scope, "loser")) {
+		foreach i, id in got.contested {
+			if (!(said contains nwiAnnouncedKey("c", id))) left = left + 1;
+		}
 	}
-	foreach i, who in got.winners {
-		if (!(said contains nwiAnnouncedKey("w", who))) left = left + 1;
+	if (nwiScopeSays(scope, "winner")) {
+		foreach i, who in got.winners {
+			if (!(said contains nwiAnnouncedKey("w", who))) left = left + 1;
+		}
 	}
 	return left;
 }
 
-nwi_step nwiNextStep(string [string] rows) {
+int nwiCompleteLeft(string [string] rows) {
+	return nwiCompleteLeft(rows, NWI_SCOPE_ALL);
+}
+
+nwi_step nwiNextStep(string [string] rows, string scope) {
 	nwi_step out;
 	nwi_tally got = nwiTally(rows);
 	boolean [string] said = nwiAnnounced(rows);
@@ -759,28 +1041,39 @@ nwi_step nwiNextStep(string [string] rows) {
 	string key = "";
 
 	// THE COLLISIONS FIRST, and all of them, which is the host's own order:
-	// what nobody got is the story, and the winners are the end of it.
-	foreach i, id in got.contested {
-		key = nwiAnnouncedKey("c", id);
-		if (said contains key) continue;
-		out.kind = "loser";
-		out.what = id;
-		out.key = key;
-		return out;
+	// what nobody got is the story, and the winners are the end of it. A scope
+	// does not reorder this -- it only decides which of the three kinds this
+	// run is allowed to say, so a winners run starts at the winners and a
+	// losers run stops after them.
+	if (nwiScopeSays(scope, "loser")) {
+		foreach i, id in got.contested {
+			key = nwiAnnouncedKey("c", id);
+			if (said contains key) continue;
+			out.kind = "loser";
+			out.what = id;
+			out.key = key;
+			return out;
+		}
 	}
-	foreach i, who in got.winners {
-		key = nwiAnnouncedKey("w", who);
-		if (said contains key) continue;
-		out.kind = "winner";
-		out.what = who;
-		out.key = key;
-		return out;
+	if (nwiScopeSays(scope, "winner")) {
+		foreach i, who in got.winners {
+			key = nwiAnnouncedKey("w", who);
+			if (said contains key) continue;
+			out.kind = "winner";
+			out.what = who;
+			out.key = key;
+			return out;
+		}
 	}
-	if (!nwiThanked(rows)) {
+	if (nwiScopeEnds(rows, scope) && !nwiThanked(rows)) {
 		out.kind = "thanks";
 		return out;
 	}
 	return out;
+}
+
+nwi_step nwiNextStep(string [string] rows) {
+	return nwiNextStep(rows, NWI_SCOPE_ALL);
 }
 
 // Who has not picked yet, which is what the nudge and then the kick are built
@@ -807,10 +1100,12 @@ int nwiPicksAt() {
 string [int] nwiMissing(string [string] rows) {
 	string [int] out;
 	nwi_pick [string] picks = nwiPicks(rows);
+	nwi_list [string] lists = nwiLists(rows);
+	boolean ewi = nwiEwi(rows);
 	int n = 0;
 	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
-		if ((picks contains key) && picks[key].item > 0) continue;
+		if (nwiChoseFrom(picks, lists, ewi, key)) continue;
 		out[n] = who.name;
 		n = n + 1;
 	}
@@ -836,10 +1131,12 @@ string [int] nwiIdle(string [string] rows) {
 	int at = now_to_int() / 1000;
 	string [int] out;
 	nwi_pick [string] picks = nwiPicks(rows);
+	nwi_list [string] lists = nwiLists(rows);
+	boolean ewi = nwiEwi(rows);
 	int n = 0;
 	foreach key, who in nwiPlayers(rows) {
 		if (who.state != "in") continue;
-		if ((picks contains key) && picks[key].item > 0) continue;
+		if (nwiChoseFrom(picks, lists, ewi, key)) continue;
 		int since = who.joined > opened ? who.joined : opened;
 		if (wait > 0 && at - since < wait) continue;
 		out[n] = who.name;
@@ -900,6 +1197,11 @@ string nwiStart() {
 	nwiWrite("phase", "signups");
 	nwiWrite("opened", id);
 	nwiWrite("cap", nwiPlayerCap().to_string());
+	// WHICH GAME THIS IS, written down once and never read from the
+	// preference again. See nwiMode() in nwi_prefs.ash for why: a game is the
+	// game it opened as, and a setting changed halfway through one would leave
+	// a record half resolved by each rule.
+	nwiWrite("mode", nwiMode());
 	return id;
 }
 

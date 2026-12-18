@@ -49,6 +49,9 @@ void nwiStateJson(buffer out) {
 	nwi_tally got = nwiTally(rows);
 	nwi_prize [item] shelf = nwiShelf(rows);
 	nwi_pick [string] picks = nwiPicks(rows);
+	// The other game's picks, read from the same moment as everything else for
+	// the reason above: one answer should describe one moment.
+	nwi_list [string] lists = nwiLists(rows);
 	// Which rows the host has already read out themselves, from the same read
 	// as everything else for the reason above: the tick and the row it is on
 	// have to come from one moment.
@@ -86,6 +89,13 @@ void nwiStateJson(buffer out) {
 	out.append(",\"signupMinutes\":" + nwiSignupMinutes());
 	out.append(",\"typoMax\":" + nwiTypoMax());
 	out.append(",\"nearCount\":" + nwiNearCount());
+	// THE SETTING, NOT THE GAME. `mode` further down is the mode the running
+	// game OPENED as, read off its record; this is what the next one would
+	// open as, which is the only thing the settings radio can honestly show.
+	// A host who switches it mid-game must see the running game unchanged and
+	// the radio moved -- see nwiMode() in nwi_prefs.ash.
+	out.append(",\"modePref\":" + nwiQuote(nwiMode()));
+	out.append(",\"rollPause\":" + nwiRollPauseSeconds());
 	out.append(",\"nudgeAfter\":" + nwiNudgeAfterMinutes());
 	out.append(",\"players\":" + nwiPlayerCount(rows));
 	out.append(",\"openSpots\":" + nwiOpenSpots(rows));
@@ -104,7 +114,15 @@ void nwiStateJson(buffer out) {
 	out.append(",\"completeState\":" + nwiQuote(nwiCompleteState(rows)));
 	out.append(",\"completeDue\":" + (nwiCompleteAt(rows) == 0
 		? 0 : nwiCompleteAt(rows) + nwiCompleteGapSeconds()));
-	out.append(",\"completeLeft\":" + nwiCompleteLeft(rows));
+	// WHICH READ IS GOING, so the status line can name it rather than saying
+	// "the script is finishing the game" over a run that is reading out four
+	// collisions and will then hand the game back. Empty for a run started by
+	// the Complete game button that no longer exists -- see NWI_SCOPE_ALL.
+	out.append(",\"completeScope\":" + nwiQuote(nwiCompleteScope(rows)));
+	// COUNTED IN THE SCOPE THAT IS RUNNING, for the same reason: a losers run
+	// does not owe the room its winners.
+	out.append(",\"completeLeft\":"
+		+ nwiCompleteLeft(rows, nwiCompleteScope(rows)));
 	out.append(",\"completeGap\":" + nwiCompleteGapSeconds());
 	out.append(",\"sentToday\":" + nwiSentToday());
 	// The page paces its own sending now, so it needs the gap.
@@ -151,6 +169,137 @@ void nwiStateJson(buffer out) {
 	}
 	out.append("]");
 
+	// EVERYBODY WINS IT, which is the whole of what its stage draws from.
+	//
+	// ONE BLOCK RATHER THAN FIELDS SCATTERED THROUGH THE STATE, and absent
+	// from a Nobody Wants It answer altogether: the console asks for this
+	// every three seconds, and walking a ranked round's choices for a game
+	// that has none would be work for nothing on every poll of every game
+	// this script has ever run.
+	out.append(",\"mode\":" + nwiQuote(nwiEwi(rows) ? "ewi" : "nwi"));
+	if (nwiEwi(rows)) {
+		nwi_roll pending = nwiEwiPending(rows);
+		boolean [string] playing = nwiEwiPlaying(rows);
+		// READ ONCE, HERE. Everything below used to rebuild these per prize
+		// and per name -- see "The same answers, from pieces already in hand"
+		// in nwi_ewi.ash for what that cost on a forty-prize shelf.
+		nwi_player [string] roster = nwiPlayers(rows);
+		int [int] leftovers = nwiEwiLeftovers(rows);
+		string [string] choices = nwiEwiChoices(rows, nwiEwiRound(rows));
+		out.append(",\"ewi\":{");
+		out.append("\"round\":" + nwiEwiRound(rows));
+		out.append(",\"nextRound\":" + nwiEwiNextRound(rows));
+		// WHETHER THIS ROUND IS STILL BEING GIVEN OUT, which the page cannot
+		// work out from nextRound: that is the first round AFTER this one
+		// with anything in it, and it says nothing about whether this one is
+		// finished. Without this the console drew "Begin round N+1" for the
+		// whole of round N, directly above the per-prize rows that were the
+		// actual next step, and every press of it answered "round N still has
+		// prizes to give out" -- the one failure this file's own header
+		// promises not to ship.
+		out.append(",\"roundLive\":"
+			+ (count(choices) > 0 ? "true" : "false"));
+		out.append(",\"final\":" + (nwiEwiFinal(rows) ? "true" : "false"));
+		out.append(",\"playing\":" + count(playing));
+		out.append(",\"leftovers\":" + count(leftovers));
+		out.append(",\"enough\":"
+			+ (count(leftovers) >= count(playing) ? "true" : "false"));
+		// THE ROLL ON THE TABLE. `due` is a moment and not a countdown, which
+		// is the shape `closeAt` and `completeDue` already have and for their
+		// reason: seconds computed here are wrong by the time the page draws
+		// them, and a backgrounded tab polls about once a minute.
+		out.append(",\"rollItem\":" + (pending.what == 0
+			? "\"\"" : nwiQuote(nwiPrizeNameOf(pending.what))));
+		out.append(",\"rollDue\":" + (pending.what == 0
+			? 0 : pending.at + nwiRollPauseSeconds()));
+		out.append(",\"rollNames\":[");
+		boolean firstRoll = true;
+		foreach i, key in nwiRollPlayers(pending) {
+			nwiComma(out, firstRoll);
+			firstRoll = false;
+			out.append(nwiQuote(nwiShown(nwiEwiNameIn(roster, key))));
+		}
+		out.append("]");
+		// WHAT IS IN PLAY RIGHT NOW, each prize with who is on it -- which is
+		// the row the host presses. A ranked round offers that round's
+		// choices; the final round offers everything left, because by then
+		// every list is used up and the contenders are everybody.
+		out.append(",\"inPlay\":[");
+		boolean firstPlay = true;
+		int [int] offering;
+		// if/else where a ternary would do, and only because these two lines
+		// read better apart than joined. A ternary over two identical map
+		// types does compile -- measured 2026-12-13, after three comments in
+		// this branch claimed otherwise.
+		if (nwiEwiFinal(rows)) offering = leftovers;
+		else offering = nwiEwiItemsIn(choices);
+		// ORDER UNCHANGED. `offering` is still walked rather than `choices`
+		// directly, because a map keyed by item id as a STRING iterates
+		// lexicographically -- "10" before "9" -- and the host should not
+		// watch the prize rows reshuffle for no reason.
+		boolean ewiFinal = nwiEwiFinal(rows);
+		foreach i, id in offering {
+			string [int] contenders;
+			// THE FINAL ROUND'S CONTENDERS ARE EVERYBODY STILL PLAYING, and
+			// `leftovers` is already shelf-minus-won, so every id here is
+			// unwon by construction. A ranked round's come straight out of
+			// the hoisted choices.
+			if (ewiFinal) {
+				int n = 0;
+				foreach key in playing {
+					contenders[n] = key;
+					n = n + 1;
+				}
+			} else {
+				contenders = nwiEwiClaimantsIn(choices, id);
+			}
+			if (count(contenders) == 0) continue;
+			nwiComma(out, firstPlay);
+			firstPlay = false;
+			out.append("{\"id\":" + id);
+			out.append(",\"item\":" + nwiQuote(nwiPrizeNameOf(id)));
+			out.append(",\"who\":[");
+			boolean firstWho = true;
+			foreach j, key in contenders {
+				nwiComma(out, firstWho);
+				firstWho = false;
+				out.append(nwiQuote(nwiShown(nwiEwiNameIn(roster, key))));
+			}
+			out.append("]}");
+		}
+		out.append("]");
+		// AND WHO HAS WON WHAT SO FAR, which is the tally this game has
+		// instead of nwiTally() -- read back off the record, since a die roll
+		// cannot be recomputed. `sent` so the row can keep its own Send
+		// button when a kmail was refused.
+		out.append(",\"won\":[");
+		boolean firstWon = true;
+		foreach id, won in nwiEwiWon(rows) {
+			nwiComma(out, firstWon);
+			firstWon = false;
+			string name = nwiEwiNameIn(roster, won.player);
+			out.append("{\"id\":" + id);
+			out.append(",\"item\":" + nwiQuote(nwiPrizeNameOf(id)));
+			out.append(",\"name\":" + nwiQuote(name));
+			out.append(",\"shown\":" + nwiQuote(nwiShown(name)));
+			out.append(",\"round\":" + won.round);
+			out.append(",\"how\":" + nwiQuote(won.how));
+			// THE WHOLE ROW, as the other game's winners carry it, and for
+			// the reason given beside those: the row's first field is the
+			// state and the last is the reason a kmail was refused. A
+			// boolean here threw all of that away -- a send refused because
+			// the host had taken the item back out of the Display Case, which
+			// is the commonest failure of a prize night, showed as a bare
+			// Send button and a red line in the Results box that the next
+			// three-second poll ate. A dry run read "not sent" for every
+			// winner, and a stack of thirty read "sent".
+			out.append(",\"sent\":" + nwiQuote(nwiPrizeStateIn(rows, name)));
+			out.append("}");
+		}
+		out.append("]");
+		out.append("}");
+	}
+
 	out.append(",\"roster\":[");
 	boolean first = true;
 	foreach key, who in nwiPlayers(rows) {
@@ -164,7 +313,28 @@ void nwiStateJson(buffer out) {
 		// set, and clearing it would then look like an edit.
 		out.append(",\"nick\":" + nwiQuote(nwiNickname(who.name)));
 		out.append(",\"said\":" + nwiQuote(who.said));
-		if (picks contains key) {
+		// THE SAME COLUMN CARRIES EITHER GAME'S CHOICE. In Nobody Wants It it
+		// is one prize; in Everybody Wins It it is their ranking, in order,
+		// comma-joined -- which is what the host is watching for in both, and
+		// which is why the page needed no second column for it. `held` means
+		// the same thing in both: these are their own words, unread.
+		if (nwiEwi(rows)) {
+			if (lists contains key) {
+				nwi_list list = lists[key];
+				int [int] ids = nwiListItems(list);
+				// THE SHARED RENDERER, so the column, the echo and the
+				// sentence that says an old list still stands cannot read
+				// a ranking back in three different ways -- and so this
+				// one says "item #12404" rather than "none" for a prize
+				// newer than the KoLmafia reading it.
+				string named = nwiEwiListNames(list);
+				out.append(",\"held\":" + (count(ids) == 0 ? "true" : "false"));
+				out.append(",\"pick\":" + nwiQuote(count(ids) == 0
+					? list.said : named));
+			} else {
+				out.append(",\"held\":false,\"pick\":\"\"");
+			}
+		} else if (picks contains key) {
 			nwi_pick pick = picks[key];
 			out.append(",\"held\":" + (pick.item < 1 ? "true" : "false"));
 			out.append(",\"pick\":" + nwiQuote(pick.item < 1
@@ -488,12 +658,32 @@ void main() {
 	case "winners": move = nwiWinners(); moved = true; break;
 	case "send": move = nwiSendOne(form_field("arg")); moved = true; break;
 	case "finish": move = nwiFinish(); moved = true; break;
-	// THE SCRIPTED FINISH. `complete` hands the rest of the game over,
+	// EVERYBODY WINS IT. One press a round and one a prize -- see the header
+	// of the section these live in, in nwi_run.ash -- plus `ewireveal`, which
+	// is the page asking for the die now the pause is up. The reveal is
+	// refused unless it really is due, exactly as `completestep` is, so two
+	// consoles open on one game cannot roll the same prize twice.
+	case "ewiround": move = nwiEwiBeginRound(); moved = true; break;
+	case "ewiaward": move = nwiEwiAward(form_field("arg")); moved = true; break;
+	case "ewiroll": move = nwiEwiRollFor(form_field("arg")); moved = true; break;
+	case "ewireveal": move = nwiEwiReveal(); moved = true; break;
+	case "ewifinal": move = nwiEwiFinalRound(); moved = true; break;
+	case "ewiunwin": move = nwiEwiUnwin(form_field("arg")); moved = true; break;
+	// THE SCRIPTED READS. `complete` is gone with the button that sent it: one
+	// press that read the losers out, then the winners, then thanked the room
+	// was the thing a host could not tell apart from the bulk read beside it.
+	// These two start a read and say which half it is reading; see the scope
+	// constants in nwi_game.ash.
+	//
 	// `completestep` is the page asking for the next line now one is due, and
-	// `completestop` takes it back. The step is refused unless it really is due
-	// -- see nwiCompleteStep() -- so two consoles open on one game cannot say
-	// two lines at once.
-	case "complete": move = nwiComplete(); moved = true; break;
+	// `completestop` takes it back. Both are scope-blind on purpose -- they
+	// drive whichever read is going, off the record -- which is why Stop works
+	// for either without knowing there are two. The step is refused unless a
+	// line really is due, off the record's own timestamp (see
+	// nwiCompleteStep()), so two consoles open on one game cannot say two lines
+	// at once.
+	case "readlosers": move = nwiReadLosers(); moved = true; break;
+	case "readwinners": move = nwiReadWinners(); moved = true; break;
 	case "completestep": move = nwiCompleteStep(); moved = true; break;
 	case "completestop": move = nwiCompleteStop(); moved = true; break;
 	// What the console says it managed to say, so the day's tally counts what
@@ -527,7 +717,9 @@ void main() {
 		// mistake is visible.
 		string name = form_field("arg");
 		string value = form_field("value");
-		if (name == "nwiDryRun" || name == "nwiShelfName" || name == "nwiPlayerCap"
+		if (name == "nwiMode" || name == "nwiRollPauseSeconds"
+			|| name == "nwiCompleteGapSeconds"
+			|| name == "nwiDryRun" || name == "nwiShelfName" || name == "nwiPlayerCap"
 			|| name == "nwiSayInTalkie" || name == "nwiSayInGames"
 			|| name == "nwiSayInClan" || name == "nwiTalkieFrequency"
 			|| name == "nwiPlayIn" || name == "nwiAutoClose"

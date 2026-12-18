@@ -86,6 +86,10 @@ void main() {
 	}
 
 	string wasDry = get_property("nwiDryRun");
+	// WHICH GAME THIS IS, pinned for the reason nwi_game.test.ash gives:
+	// a host whose own nwiMode is `ewi` would otherwise have this file open
+	// its games as the other game and read every pick by the wrong rule.
+	string wasMode = get_property("nwiMode");
 	string wasTalkie = get_property("nwiSayInTalkie");
 	string wasGames = get_property("nwiSayInGames");
 	string wasClan = get_property("nwiSayInClan");
@@ -95,6 +99,7 @@ void main() {
 	// can override it has to be out of the way and put back.
 	string wasSignpost = get_property("nwiSayOpenElsewhere");
 	set_property("nwiDryRun", "true");
+	set_property("nwiMode", "nwi");
 
 	// Distinctive on purpose: the question is which WORDING reached which
 	// channel, and the real lines differ by a clause it is easy to miss.
@@ -387,6 +392,7 @@ void main() {
 	set_property("nwiDailySendCap", wasCap);
 	set_property("_nwiSent", wasSent);
 
+	set_property("nwiMode", wasMode);
 	set_property("nwiDryRun", wasDry);
 	set_property("nwiSayInTalkie", wasTalkie);
 	set_property("nwiSayInGames", wasGames);

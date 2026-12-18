@@ -430,6 +430,17 @@ button.nwi-quiet {
 	margin: 4px 0;
 }
 
+/* THE TWO GAMES' RADIOS, which sit on one .nwi-setting row with the label.
+   Their own rule because a radio and its words have to stay together when the
+   row wraps -- that row is a flex box, and without this the second game's name
+   can end up under the first game's button. */
+.nwi-mode {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	white-space: nowrap;
+}
+
 .nwi-text {
 	font-family: inherit;
 	font-size: 13px;
@@ -618,6 +629,16 @@ button.nwi-quiet {
 .nwi-out-won { color: #274; font-weight: bold; }
 .nwi-out-nobody { color: #933; }
 .nwi-out-unwanted { color: #888; }
+/* Everybody Wins It's leftovers: the same grey as an unwanted prize, because
+   it is the same thing to the eye -- a prize nobody got -- and the word
+   beside it is what says which. Not a loss, so not the red. */
+.nwi-out-leftover { color: #888; }
+
+/* The Undo on a winner's row: a way back, not a thing to reach for. Quieter
+   than the Send beside it, which is the press the host is actually looking
+   for while a game is running. */
+.nwi-undo { opacity: 0.75; margin-left: 4px; }
+.nwi-undo:hover { opacity: 1; }
 
 /* --- Finding one ------------------------------------------------------------ */
 .nwi-find { position: relative; margin: 0 0 8px; }
