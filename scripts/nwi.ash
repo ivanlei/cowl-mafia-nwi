@@ -34,7 +34,14 @@ string nwiHelp() {
 	row("kick", "kick whoever has not picked and open their spots");
 	row("remove &lt;player&gt;", "take a name off -- a PM that was never a signup. Says nothing");
 	row("tally", "close the picks and work out the game");
-	row("winners", "read the winner list out AND send every prize -- again for any left");
+	// THE THREE READS, in the order a host uses them: what nobody got, then the
+	// winners either slowly or all at once. The page's buttons say SLOW and
+	// FAST (see READS in relay/nwi_relay.js) and these are the same two moves,
+	// so the words here name the same difference -- a host who learns one is
+	// not learning the other from scratch.
+	row("readlosers", "read out what nobody got, a line every nwiCompleteGapSeconds");
+	row("readwinners", "read the winners out one at a time, each prize behind its announcement, then thank everybody and close");
+	row("winners", "read the winner list out in one go AND send every prize, then thank everybody and close -- again for any left");
 	// EVERYBODY WINS IT'S OWN WORDS, named for what the host would say rather
 	// than for the record row behind them. They are in the same table as the
 	// rest because they are the same game up to here, and a second help table
@@ -315,6 +322,17 @@ void main(string ... words) {
 		return;
 	case "winners":
 		nwiSayMove(nwiWinners());
+		return;
+	// A SCRIPTED READ STARTED FROM HERE STILL NEEDS A CONSOLE OPEN. These two
+	// only mark the run as going; the lines themselves are said by the page,
+	// which asks for each one as it comes due (see nwiCompleteStep()). Worth
+	// knowing before pressing one from the gCLI with no relay page up: the game
+	// will sit there owing the room its lines.
+	case "readlosers":
+		nwiSayMove(nwiReadLosers());
+		return;
+	case "readwinners":
+		nwiSayMove(nwiReadWinners());
 		return;
 	// THE SAME MOVES THE CONSOLE'S BUTTONS SEND. `award` and `roll` take an
 	// item id rather than a name: both are read off the page's own rows, and
